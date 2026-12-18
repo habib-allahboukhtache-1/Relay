@@ -1,7 +1,8 @@
+import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import structlog
 from fastapi import FastAPI, Request, Response
@@ -9,17 +10,26 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from relay import __version__
 from relay.api.errors import (
     domain_exception_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
-from relay.api.routes import health, jobs, queues
+from relay.api.routes import (
+    health,
+    internal_jobs,
+    internal_workers,
+    jobs,
+    queues,
+    workers,
+)
 from relay.core.config import settings
 from relay.core.logging import configure_logging
 from relay.db.session import engine
 from relay.infrastructure.redis import redis_client
+from relay.reaper import worker_reaper_loop
 from relay.services.errors import DomainError
 
 configure_logging()
@@ -29,15 +39,19 @@ logger = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("relay_api_starting", env=settings.env)
+    reaper = asyncio.create_task(worker_reaper_loop())
     yield
     logger.info("relay_api_shutting_down")
+    reaper.cancel()
+    with suppress(asyncio.CancelledError):
+        await reaper
     await engine.dispose()
     await redis_client.close()
 
 
 app = FastAPI(
     title="Relay Control Plane API",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -48,7 +62,7 @@ app.add_middleware(
     allow_origins=settings.cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allow_headers=["Content-Type", "Idempotency-Key", "X-Request-ID"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
 )
 
 
@@ -98,3 +112,6 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 app.include_router(health.router)
 app.include_router(jobs.router)
 app.include_router(queues.router)
+app.include_router(workers.router)
+app.include_router(internal_workers.router)
+app.include_router(internal_jobs.router)

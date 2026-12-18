@@ -46,7 +46,13 @@ def _problem(
     }
     if errors is not None:
         body["errors"] = errors
-    return JSONResponse(status_code=status, content=body, media_type="application/problem+json")
+    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    return JSONResponse(
+        status_code=status,
+        content=body,
+        media_type="application/problem+json",
+        headers=headers,
+    )
 
 
 async def http_exception_handler(request: Request, exc: Exception) -> JSONResponse:

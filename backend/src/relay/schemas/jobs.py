@@ -6,6 +6,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from relay.domain.retry import RetryPolicy
+from relay.models.dependency import DependencyCondition, DependencyState
 from relay.models.job_status import JobStatus
 from relay.schemas.common import Page
 
@@ -67,6 +68,8 @@ class JobRead(BaseModel):
     cancel_requested_at: datetime | None
     idempotency_key: str | None
     replayed_from_job_id: uuid.UUID | None
+    dependency_condition: DependencyCondition
+    dependency_state: DependencyState
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None

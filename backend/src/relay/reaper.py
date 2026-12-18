@@ -6,7 +6,9 @@ from relay.core.config import settings
 from relay.db.session import AsyncSessionLocal
 from relay.services.recovery import RecoveryService
 from relay.services.retry_scheduler import RetryScheduler
+from relay.services.scheduling import SchedulerService, ScheduleRunner
 from relay.services.workers import WorkerService
+from relay.services.workflows import WorkflowOrchestrator
 
 logger = structlog.get_logger()
 
@@ -19,6 +21,9 @@ async def worker_reaper_loop() -> None:
                 workers = await WorkerService(session).reap_workers()
                 recovery = await RecoveryService(session).recover()
                 activated = await RetryScheduler(session).activate_due()
+                delayed = await SchedulerService(session).activate_due_jobs()
+                schedules = await ScheduleRunner(session).run_due()
+                reconciled = await WorkflowOrchestrator(session).reconcile()
             if (
                 workers.workers_marked_unhealthy
                 or workers.workers_marked_offline
@@ -28,6 +33,9 @@ async def worker_reaper_loop() -> None:
                 or recovery.dead_lettered_jobs
                 or recovery.cancelled_assignments
                 or activated
+                or delayed
+                or schedules.jobs_created
+                or reconciled
             ):
                 logger.info(
                     "reliability_maintenance",

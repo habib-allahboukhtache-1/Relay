@@ -19,13 +19,16 @@ from relay.api.errors import (
 )
 from relay.api.routes import (
     dead_letters,
+    dependencies,
     health,
     internal_jobs,
     internal_workers,
     jobs,
     queues,
     reliability,
+    schedules,
     workers,
+    workflows,
 )
 from relay.core.config import settings
 from relay.core.logging import configure_logging
@@ -117,5 +120,8 @@ app.include_router(queues.router)
 app.include_router(workers.router)
 app.include_router(reliability.router)
 app.include_router(dead_letters.router)
+app.include_router(schedules.router)
+app.include_router(dependencies.router)
+app.include_router(workflows.router)
 app.include_router(internal_workers.router)
 app.include_router(internal_jobs.router)

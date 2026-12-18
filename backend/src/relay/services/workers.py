@@ -107,7 +107,13 @@ class WorkerService:
                 last_activity_at=now,
             )
             self.session.add(worker)
-            await self.session.flush()
+            try:
+                await self.session.flush()
+            except IntegrityError as exc:
+                await self.session.rollback()
+                raise WorkerNameConflictError(
+                    f"Worker '{data.name}' could not be registered because its identity is in use."
+                ) from exc
             apply_worker_status(worker, WorkerStatus.ONLINE, at=now)
 
         await self.session.execute(

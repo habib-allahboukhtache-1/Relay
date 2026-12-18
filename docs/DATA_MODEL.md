@@ -2,33 +2,21 @@
 
 ## Status
 
-Phase 2 adds the first domain tables to the PostgreSQL schema. Later phases add attempts, execution events, workers, schedules, workflow dependencies, dead letters, and audit records.
+Phase 2 added queues and jobs. Phase 3 adds workers, queue subscriptions, and fenced job assignments. Later phases add execution events, schedules, workflow dependencies, dead letters, and audit records.
 
 ```text
-+--------------------------+          +--------------------------------------+
-| queues                   |          | jobs                                 |
-+--------------------------+          +--------------------------------------+
-| id            uuid PK    | 1      n | id                    uuid PK        |
-| name          varchar UQ |----------| queue_id              uuid FK RESTRICT|
-| description   text       |          | name                  varchar       |
-| is_active     boolean    |          | task_type             varchar       |
-| default_priority smallint|          | external_reference_id varchar NULL  |
-| created_at    timestamptz|          | payload               jsonb         |
-| updated_at    timestamptz|          | metadata              jsonb NULL    |
-+--------------------------+          | priority              smallint      |
-                                      | status                varchar       |
-                                      | scheduled_at          timestamptz   |
-                                      | timeout_seconds       integer       |
-                                      | started_at            timestamptz   |
-                                      | completed_at          timestamptz   |
-                                      | cancelled_at          timestamptz   |
-                                      | duration_ms           integer       |
-                                      | result                jsonb         |
-                                      | error                 jsonb         |
-                                      | failure_reason        varchar       |
-                                      | created_at            timestamptz   |
-                                      | updated_at            timestamptz   |
-                                      +--------------------------------------+
+queues 1 ───────── n jobs
+  │                   │
+  │ n                 │ 1
+  │                   │
+workers 1 ──────── n job_assignments
+  │
+  └── n ── worker_queue_subscriptions (join table)
+
+Weaker ownership:
+- job_assignments.active is unique per job (partial unique index).
+- job_assignments.worker_id references workers.
+- worker_queue_subscriptions references both workers and queues.
 ```
 
 ## queues
@@ -92,6 +80,58 @@ Indexes:
 - `ix_jobs_priority_created_at` on `(priority DESC, created_at, id)`.
 - `ix_jobs_dispatch_order` on `(queue_id, status, priority DESC, created_at, id)`.
 
+## workers
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| `id` | `uuid` | Primary key. |
+| `name` | `varchar(100)` | Required, unique lowercase slug. |
+| `hostname` | `varchar(255)` | Required. |
+| `version` | `varchar(50)` | Required worker version. |
+| `status` | `varchar(20)` | Required worker state, checked by `ck_workers_worker_status`. |
+| `token_hash` | `varchar(64)` | Required, unique SHA-256 hash. The raw token is never stored. |
+| `max_concurrency` | `smallint` | Required, checked `1..64`. |
+| `active_jobs` | `smallint` | Required, default 0, checked `>= 0` and `<= max_concurrency`. |
+| `metadata` | `jsonb` | Optional worker metadata. |
+| `draining_requested` | `boolean` | Required, default false. |
+| `registered_at` | `timestamptz` | Required. |
+| `last_heartbeat_at` | `timestamptz` | Indexed; drives health detection. |
+| `last_activity_at` | `timestamptz` | Last claim or report activity. |
+| `deregistered_at` | `timestamptz` | Set when offline. |
+| `created_at`, `updated_at` | `timestamptz` | Standard timestamps. |
+
+## worker_queue_subscriptions
+
+Join table with composite primary key `(worker_id, queue_id)`:
+
+- `worker_id` references `workers.id`, `ON DELETE CASCADE`.
+- `queue_id` references `queues.id`, `ON DELETE RESTRICT`.
+- An index supports lookup by queue.
+
+## job_assignments
+
+| Column | Type | Rules |
+| --- | --- | --- |
+| `id` | `uuid` | Assignment identifier, primary key. |
+| `job_id` | `uuid` | Required FK to jobs, `ON DELETE RESTRICT`. |
+| `worker_id` | `uuid` | Required FK to workers, `ON DELETE RESTRICT`. |
+| `attempt_number` | `integer` | Required, checked `>= 1`. Phase 3 creates attempt 1. |
+| `status` | `varchar(20)` | `ACTIVE`, `COMPLETED`, `FAILED`, or `EXPIRED`. |
+| `fencing_token` | `uuid` | Required, unique capability returned only to the owning worker. |
+| `claimed_at` | `timestamptz` | Required. |
+| `lease_expires_at` | `timestamptz` | Required; extended by heartbeats. |
+| `finished_at` | `timestamptz` | Set on terminal assignment states. |
+| `execution_metadata` | `jsonb` | Worker-reported metadata such as duration. |
+| `result`, `error` | `jsonb` | Per-assignment outcome mirror. |
+| `created_at`, `updated_at` | `timestamptz` | Standard timestamps. |
+
+Indexes:
+
+- Partial unique `uq_job_assignments_active_job` on `job_id` where `status = 'ACTIVE'`.
+- `ix_job_assignments_worker_status` on `(worker_id, status)`.
+- Partial `ix_job_assignments_active_lease` on `lease_expires_at` where `status = 'ACTIVE'`.
+- Unique constraint on `fencing_token`.
+
 ## Reserved fields and future scoping
 
 - `scheduled_at` is stored and validated but no scheduler activates it in Phase 2.
@@ -102,4 +142,4 @@ Indexes:
 
 ## Migration policy
 
-Alembic owns schema changes. `0001_baseline` establishes an empty foundation and `0002_queues_and_jobs` adds the Phase 2 tables. The migration was verified up and down against PostgreSQL, and the test suite asserts that the connected database is at the current head.
+Alembic owns schema changes. `0001_baseline` establishes an empty foundation, `0002_queues_and_jobs` adds the Phase 2 tables, and `0003_workers_and_assignments` adds the Phase 3 worker coordination tables. Each migration is verified up and down against PostgreSQL, and the test suite asserts that the connected database is at the current head.

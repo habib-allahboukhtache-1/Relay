@@ -34,6 +34,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 3 — Distributed Worker System
 
+**Status:** implemented.
+
 **Outcome:** multiple workers safely claim, execute, and report work.
 
 - Worker registration and capability negotiation.

@@ -2,7 +2,7 @@
 
 ## Status
 
-This document describes the target architecture and identifies which parts are implemented. Phase 1 established the foundation and Phase 2 implements the durable core job engine. Later-phase components are design commitments, not claims that functionality already exists. See [ENGINE.md](ENGINE.md), [DATA_MODEL.md](DATA_MODEL.md), and [API.md](API.md) for the implemented engine.
+This document describes the target architecture and identifies which parts are implemented. Phase 1 established the foundation, Phase 2 implemented the durable core job engine, and Phase 3 implements the distributed worker system. Later-phase components are design commitments, not claims that functionality already exists. See [ENGINE.md](ENGINE.md), [WORKERS.md](WORKERS.md), [DISTRIBUTED_ARCHITECTURE.md](DISTRIBUTED_ARCHITECTURE.md), [EXECUTION_MODEL.md](EXECUTION_MODEL.md), [WORKER_PROTOCOL.md](WORKER_PROTOCOL.md), [DATA_MODEL.md](DATA_MODEL.md), and [API.md](API.md) for the implemented system.
 
 ## System model
 
@@ -17,7 +17,7 @@ The backend begins as one modular Python package with independently runnable pro
 | `relay-worker` | Handler registration, execution, heartbeats, cooperative cancellation, and result reporting. |
 | `relay-supervisor` | Worker health, expired leases, retry recovery, and dead-letter handling. |
 
-Only `relay-api` exists today. Separate entry points will be added with the relevant implementation rather than as empty placeholders.
+`relay-api` and the `relay-worker` CLI exist today. Scheduler and supervisor processes will be added with their implementations rather than as empty placeholders.
 
 This modular-process approach keeps domain transactions coherent while allowing execution and API capacity to scale independently. It avoids premature network boundaries between scheduler, lease management, and persistence.
 
@@ -60,9 +60,9 @@ Priority is ordered within eligible work. Weighted scheduling across queues prev
 
 ### Worker runtime
 
-Workers initiate all communication. They register supported handlers and queues, request work, heartbeat active attempts, and report results. Outbound communication avoids requiring control-plane access into worker networks.
+Workers initiate all communication. In Phase 3 they register supported queues, request work, heartbeat active assignments, execute registered handlers, report results, and deregister during graceful shutdown. Outbound communication avoids requiring control-plane access into worker networks.
 
-The worker receives an attempt ID, lease deadline, and fencing token with each claim. User code runs outside database transactions.
+Each claim returns an assignment ID, lease deadline, and fencing token. User code runs outside database transactions. Full execution semantics are in [EXECUTION_MODEL.md](EXECUTION_MODEL.md).
 
 ### Scheduler
 
@@ -72,7 +72,7 @@ Phase 5 adds recurring schedules with unique materialization keys based on sched
 
 ### Reliability supervisor
 
-The supervisor resolves expired leases and stale workers. Recovery applies the same retry and dead-letter policy as an ordinary execution failure. A worker that loses a lease cannot overwrite a newer attempt because result writes are fenced.
+In Phase 3, a bounded maintenance loop in the API process marks stale workers unhealthy or offline and expires stale assignment leases. It transitions the affected job to `FAILED` with `assignment_expired`; requeue, retry, and dead-letter policy remain Phase 4 work. A stale worker cannot overwrite a newer attempt because result writes are fenced.
 
 ## Job and attempt lifecycle
 
@@ -82,7 +82,7 @@ A logical job has one current state and, from Phase 3 onward, many execution att
 | --- | --- |
 | `PENDING` | Accepted but not eligible. Used for jobs scheduled in the future. |
 | `QUEUED` | Eligible for a future atomic claim. |
-| `RUNNING` | Owned by an execution. No claim API exists yet. |
+| `RUNNING` | Owned by an active worker assignment. |
 | `COMPLETED` | Terminal success. |
 | `FAILED` | Terminal failure. |
 | `CANCELLED` | Terminal cancellation. |

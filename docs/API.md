@@ -239,6 +239,62 @@ Allowed from `PENDING` or `QUEUED`. Returns the updated job with `cancelled_at`.
 - Terminal states return `409 invalid_job_transition`.
 - Unknown IDs return `404`.
 
+## Workers
+
+Worker protocol endpoints live under `/internal/v1` and are documented in [WORKER_PROTOCOL.md](WORKER_PROTOCOL.md). The following trusted-control-plane management endpoints are under `/api/v1/workers`.
+
+### List workers
+
+`GET /api/v1/workers?status=ONLINE&limit=20&offset=0` → `200`
+
+Returns a `WorkerPage`. The optional `status` filter accepts `STARTING`, `ONLINE`, `BUSY`, `DRAINING`, `OFFLINE`, or `UNHEALTHY`.
+
+### Get a worker
+
+`GET /api/v1/workers/{worker_id}` → `200` or `404`
+
+```json
+{
+  "id": "9b7a7c6a-54a6-4a90-923b-663f9f9c67ea",
+  "name": "worker-a",
+  "hostname": "build-host-04",
+  "version": "0.1.0",
+  "status": "ONLINE",
+  "max_concurrency": 2,
+  "active_jobs": 0,
+  "available_capacity": 2,
+  "supported_queues": ["email"],
+  "metadata": null,
+  "draining_requested": false,
+  "registered_at": "2026-12-18T00:00:00Z",
+  "last_heartbeat_at": "2026-12-18T00:00:10Z",
+  "last_activity_at": "2026-12-18T00:00:10Z",
+  "deregistered_at": null,
+  "created_at": "2026-12-18T00:00:00Z",
+  "updated_at": "2026-12-18T00:00:10Z"
+}
+```
+
+Worker tokens and token hashes are never returned.
+
+### Drain a worker
+
+`POST /api/v1/workers/{worker_id}/drain` → `200`
+
+Marks the worker `DRAINING`. It finishes active work but cannot claim more.
+
+### Deregister a worker
+
+`POST /api/v1/workers/{worker_id}/deregister` → `200`
+
+Returns `409 worker_has_active_jobs` while assignments are active, leaving the worker draining. With no active work it becomes `OFFLINE`.
+
+### Inspect worker assignments
+
+`GET /api/v1/workers/{worker_id}/assignments?status=ACTIVE&limit=20&offset=0` → `200`
+
+Returns an `AssignmentPage` ordered by claim time descending. Assignment records expose the job, worker, attempt number, status, claim time, lease expiry, finish time, and execution metadata. Fencing tokens are not exposed here.
+
 ## Health
 
 - `GET /health/live` → `200` while the process serves requests.

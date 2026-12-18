@@ -98,25 +98,27 @@ Concrete race outcomes covered by tests:
 - Concurrent queue creation with the same name produces one success and one conflict.
 - A queue cannot be deactivated in the middle of a submission that already observed it as active.
 
-## Phase 3 integration points
+## Phase 3 integration
 
-Phase 3 can build on this engine without changing the meaning of existing states:
+Phase 3 built on this engine without changing the meaning of existing job states:
 
-- Add `JobAttempt` records with lease expiry, fencing tokens, and per-attempt timestamps.
-- Claim queued jobs with `FOR UPDATE SKIP LOCKED`, ordered by the dispatch index.
-- Call the same transition rules when an attempt starts, completes, or fails.
-- Add `retry_wait` only when retry policy exists, rather than simulating it now.
-- Add cooperative cancellation for running jobs through the worker protocol.
-- Replace job-level duration derivation with attempt-derived values if needed.
+- `JobAssignment` records now carry lease expiry, fencing tokens, worker ownership, and per-assignment outcomes.
+- Workers claim queued jobs with `FOR UPDATE SKIP LOCKED` in dispatch order.
+- Claims and reports reuse the same centralized transition rules for `QUEUED -> RUNNING` and `RUNNING -> COMPLETED/FAILED`.
+- Heartbeats extend active assignment leases.
+- Expired assignments fail the job terminally with `assignment_expired`.
+- `retry_wait`, cooperative running-job cancellation, and attempt-derived duration remain future work.
+
+See [DISTRIBUTED_ARCHITECTURE.md](DISTRIBUTED_ARCHITECTURE.md) for the worker system.
 
 ## Known limitations
 
 - Scheduled jobs are not automatically activated.
-- No worker execution, claiming, leases, or heartbeats.
-- No retries, backoff, or dead-letter handling.
+- No retries, backoff, or dead-letter handling; an expired assignment fails the job terminally.
+- Running jobs cannot yet be cooperatively cancelled.
 - No submission idempotency key yet.
 - Offset pagination is used; deep pages will need cursor pagination at scale.
 - Request bodies are validated after parsing; a reverse proxy body limit is still required for production.
-- No authentication or authorization yet.
+- Management endpoints have no user authentication or authorization yet; worker protocol endpoints use bearer tokens.
 - Queue deletion and job deletion are not supported.
-- No job event history table yet; `updated_at` and status timestamps provide the current audit surface.
+- No job event history table yet; assignments and status timestamps provide the current audit surface.

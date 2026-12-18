@@ -46,3 +46,75 @@ class RunningJobCancellationError(ConflictError):
             "which is introduced in Phase 3."
         )
         self.job_id = job_id
+
+
+class UnauthorizedError(DomainError):
+    status_code = 401
+    code = "unauthorized"
+
+
+class WorkerAuthenticationError(UnauthorizedError):
+    code = "invalid_worker_token"
+
+
+class WorkerOfflineError(UnauthorizedError):
+    code = "worker_offline"
+
+    def __init__(self) -> None:
+        super().__init__("This worker is offline. Register again to receive a new token.")
+
+
+class WorkerNameConflictError(ConflictError):
+    code = "worker_name_conflict"
+
+
+class WorkerNotEligibleError(ConflictError):
+    code = "worker_not_eligible"
+
+
+class WorkerAtCapacityError(ConflictError):
+    code = "worker_at_capacity"
+
+
+class WorkerHasActiveJobsError(ConflictError):
+    code = "worker_has_active_jobs"
+
+
+class InvalidWorkerTransitionError(ConflictError):
+    code = "invalid_worker_transition"
+
+    def __init__(self, worker_id: object, source: str, target: str) -> None:
+        super().__init__(f"Worker {worker_id} cannot transition from {source} to {target}.")
+        self.worker_id = worker_id
+        self.source = source
+        self.target = target
+
+
+class AssignmentNotFoundError(NotFoundError):
+    code = "assignment_not_found"
+
+
+class AssignmentOwnershipError(DomainError):
+    status_code = 403
+    code = "assignment_owned_by_other_worker"
+
+    def __init__(self, assignment_id: object) -> None:
+        super().__init__(f"Assignment {assignment_id} belongs to a different worker.")
+        self.assignment_id = assignment_id
+
+
+class AssignmentNotActiveError(ConflictError):
+    code = "assignment_not_active"
+
+    def __init__(self, assignment_id: object, status: str) -> None:
+        super().__init__(f"Assignment {assignment_id} is {status}, not ACTIVE.")
+        self.assignment_id = assignment_id
+        self.assignment_status = status
+
+
+class InvalidFencingTokenError(ConflictError):
+    code = "invalid_fencing_token"
+
+    def __init__(self, assignment_id: object) -> None:
+        super().__init__(f"The fencing token for assignment {assignment_id} is not current.")
+        self.assignment_id = assignment_id

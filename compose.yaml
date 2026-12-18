@@ -9,7 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-relay_secret}
       POSTGRES_DB: ${POSTGRES_DB:-relay}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -23,7 +23,7 @@ services:
     container_name: relay-redis
     command: redis-server --requirepass ${REDIS_PASSWORD:-relay_redis_secret}
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -41,7 +41,7 @@ services:
       - RELAY_DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:-relay_secret}@postgres:5432/${POSTGRES_DB:-relay}
       - RELAY_REDIS_URL=redis://:${REDIS_PASSWORD:-relay_redis_secret}@redis:6379/0
       - RELAY_ENV=development
-    command: ["uv", "run", "alembic", "upgrade", "head"]
+    command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,7 +58,7 @@ services:
       - RELAY_PORT=8000
     ports:
       - "8000:8000"
-    command: ["uv", "run", "uvicorn", "relay.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["uvicorn", "relay.main:app", "--host", "0.0.0.0", "--port", "8000"]
     depends_on:
       migrations:
         condition: service_completed_successfully
@@ -78,9 +78,9 @@ services:
       dockerfile: Dockerfile
     container_name: relay-frontend
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - RELAY_API_URL=http://api:8000
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
       api:
         condition: service_healthy

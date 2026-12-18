@@ -368,3 +368,69 @@ async def test_lost_worker_job_is_retried_and_completed_by_another_worker(
             AssignmentStatus.COMPLETED,
         }
         assert len({item.worker_id for item in history}) == 2
+
+
+async def test_workflow_steps_execute_through_independent_workers(stack: Stack) -> None:
+    async with stack.client() as client:
+        queue = await create_queue(client)
+        await start_worker(stack, "worker-a", concurrency=2)
+        await start_worker(stack, "worker-b", concurrency=2)
+        await registered_workers(client, {"worker-a", "worker-b"})
+
+        definition = {
+            "schema_version": 1,
+            "name": f"distributed-workflow-{uuid.uuid4().hex[:6]}",
+            "failure_strategy": "FAIL_FAST",
+            "steps": [
+                {
+                    "id": "a",
+                    "name": "Fetch",
+                    "task_type": "examples.echo",
+                    "queue_id": queue["id"],
+                    "payload": {"name": "relay"},
+                },
+                {
+                    "id": "b",
+                    "name": "Transform",
+                    "task_type": "examples.structured",
+                    "queue_id": queue["id"],
+                    "depends_on": ["a"],
+                    "input_from": {"name": {"step": "a", "path": ["echo", "name"]}},
+                    "payload": {"count": 2},
+                },
+                {
+                    "id": "c",
+                    "name": "Finish",
+                    "task_type": "examples.echo",
+                    "queue_id": queue["id"],
+                    "depends_on": ["b"],
+                    "payload": {"done": True},
+                },
+            ],
+        }
+        created = await client.post("/api/v1/workflows", json={"definition": definition})
+        assert created.status_code == 201, created.text
+        workflow_id = created.json()["id"]
+        await client.post(f"/api/v1/workflows/{workflow_id}/activate")
+        started = await client.post(f"/api/v1/workflows/{workflow_id}/executions", json={})
+        assert started.status_code == 200, started.text
+        execution_id = started.json()["id"]
+
+        async def completed():
+            response = await client.get(f"/api/v1/workflow-executions/{execution_id}")
+            body = response.json()
+            if body["execution"]["status"] == "COMPLETED":
+                return body
+            return None
+
+        detail = await wait_for(completed, timeout=40, label="workflow completion")
+
+        steps = {step["step_id"]: step for step in detail["steps"]}
+        assert steps["b"]["output"]["greeting"] == "Hello, relay"
+        assert all(step["status"] == "COMPLETED" for step in steps.values())
+        job_ids = {step["job_id"] for step in steps.values()}
+        assert len(job_ids) == 3
+        for job_id in job_ids:
+            assignments = await assignments_for(uuid.UUID(job_id))
+            assert len(assignments) == 1
+            assert assignments[0].status is AssignmentStatus.COMPLETED

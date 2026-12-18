@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Brand />
         {nav}
         <p className="mt-auto text-xs leading-relaxed text-muted-foreground">
-          Phase 1 foundation.
+          Phase 2 core engine.
           <br />
           Execution features arrive in later phases.
         </p>

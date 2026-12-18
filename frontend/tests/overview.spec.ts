@@ -5,15 +5,18 @@ test.describe('Overview', () => {
     await page.goto('/')
     await expect(page.getByRole('heading', { name: 'System overview' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Service health' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Engine snapshot' })).toBeVisible()
+    await expect(page.getByText(/not sample data/)).toBeVisible()
     await expect(page.getByText('relay / local')).toBeVisible()
   })
 
   test('later-phase navigation is not a fake link', async ({ page }) => {
     await page.goto('/')
-    const queues = page.getByText('Queues', { exact: true })
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    const queues = nav.getByText('Queues', { exact: true })
     await expect(queues).toBeVisible()
     await expect(queues).toHaveAttribute('aria-disabled', 'true')
-    await expect(page.getByRole('link', { name: 'Queues' })).toHaveCount(0)
+    await expect(nav.getByRole('link', { name: 'Queues' })).toHaveCount(0)
   })
 
   test('theme can switch to light and back to dark', async ({ page }) => {

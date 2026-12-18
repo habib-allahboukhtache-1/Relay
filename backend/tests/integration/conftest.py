@@ -26,6 +26,8 @@ async def clean_database() -> AsyncIterator[None]:
             text(
                 "TRUNCATE TABLE job_assignments, dead_letter_entries, job_dependencies, "
                 "webhook_deliveries, webhook_endpoints, api_keys, "
+                "alert_notifications, alert_instances, alert_rules, "
+                "api_request_rollups, service_heartbeats, trace_spans, job_logs, "
                 "worker_queue_subscriptions, workers, schedule_executions, schedules, "
                 "workflow_step_executions, workflow_executions, workflow_versions, "
                 "workflows, jobs, queues RESTART IDENTITY CASCADE"

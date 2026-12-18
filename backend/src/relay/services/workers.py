@@ -12,7 +12,6 @@ from relay.core.security import generate_worker_token, hash_worker_token
 from relay.models.assignment import JobAssignment
 from relay.models.assignment_status import AssignmentStatus
 from relay.models.job import Job
-from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
@@ -29,15 +28,13 @@ from relay.services.errors import (
     WorkerNameConflictError,
     WorkerOfflineError,
 )
-from relay.services.state import apply_transition
 from relay.services.worker_state import apply_worker_status
 
 
 @dataclass(frozen=True)
-class ReapSummary:
+class WorkerReapSummary:
     workers_marked_unhealthy: int = 0
     workers_marked_offline: int = 0
-    assignments_expired: int = 0
 
 
 class WorkerService:
@@ -148,7 +145,7 @@ class WorkerService:
 
     async def heartbeat(
         self, worker_id: uuid.UUID, data: WorkerHeartbeat
-    ) -> tuple[Worker, datetime, datetime]:
+    ) -> tuple[Worker, datetime, datetime, list[uuid.UUID]]:
         worker = await self._lock(worker_id)
         if worker.status is WorkerStatus.OFFLINE:
             raise WorkerOfflineError()
@@ -204,9 +201,23 @@ class WorkerService:
         worker.last_activity_at = now
         self._refresh_worker_status(worker, at=now, allow_revive=True)
 
+        cancelled_assignment_ids = list(
+            (
+                await self.session.scalars(
+                    select(JobAssignment.id)
+                    .join(Job, Job.id == JobAssignment.job_id)
+                    .where(
+                        JobAssignment.worker_id == worker.id,
+                        JobAssignment.status == AssignmentStatus.ACTIVE,
+                        Job.cancel_requested_at.is_not(None),
+                    )
+                )
+            ).all()
+        )
+
         await self.session.commit()
         await self.session.refresh(worker)
-        return worker, now, lease_expires_at
+        return worker, now, lease_expires_at, cancelled_assignment_ids
 
     async def request_drain(self, worker_id: uuid.UUID) -> Worker:
         worker = await self._lock(worker_id, with_queues=True)
@@ -278,7 +289,7 @@ class WorkerService:
         )
         return workers, total or 0
 
-    async def reap(self) -> ReapSummary:
+    async def reap_workers(self) -> WorkerReapSummary:
         now = await database_now(self.session)
         unhealthy_cutoff = now - timedelta(seconds=settings.worker_unhealthy_after_seconds)
         offline_cutoff = now - timedelta(seconds=settings.worker_offline_after_seconds)
@@ -319,76 +330,10 @@ class WorkerService:
                 offline += 1
         await self.session.commit()
 
-        expired_ids = list(
-            (
-                await self.session.scalars(
-                    select(JobAssignment.id)
-                    .where(
-                        JobAssignment.status == AssignmentStatus.ACTIVE,
-                        JobAssignment.lease_expires_at < now,
-                    )
-                    .order_by(JobAssignment.lease_expires_at.asc())
-                    .limit(100)
-                )
-            ).all()
-        )
-        expired = 0
-        for assignment_id in expired_ids:
-            if await self._expire_assignment(assignment_id, now):
-                expired += 1
-
-        return ReapSummary(
+        return WorkerReapSummary(
             workers_marked_unhealthy=unhealthy,
             workers_marked_offline=offline,
-            assignments_expired=expired,
         )
-
-    async def _expire_assignment(self, assignment_id: uuid.UUID, now: datetime) -> bool:
-        worker_id = await self.session.scalar(
-            select(JobAssignment.worker_id).where(JobAssignment.id == assignment_id)
-        )
-        if worker_id is None:
-            await self.session.commit()
-            return False
-
-        # Match the report path's lock order: worker, then assignment, then job.
-        worker = await self.session.scalar(
-            select(Worker).where(Worker.id == worker_id).with_for_update()
-        )
-        assignment = await self.session.scalar(
-            select(JobAssignment)
-            .where(
-                JobAssignment.id == assignment_id,
-                JobAssignment.status == AssignmentStatus.ACTIVE,
-                JobAssignment.lease_expires_at < now,
-            )
-            .with_for_update(skip_locked=True)
-        )
-        if assignment is None:
-            await self.session.commit()
-            return False
-
-        job = await self.session.scalar(
-            select(Job).where(Job.id == assignment.job_id).with_for_update()
-        )
-        assignment.status = AssignmentStatus.EXPIRED
-        assignment.finished_at = now
-        assignment.error = {
-            "code": "assignment_expired",
-            "message": "The worker did not report a result before its lease expired.",
-        }
-        if job is not None and job.status is JobStatus.RUNNING:
-            apply_transition(job, JobStatus.FAILED, at=now)
-            job.failure_reason = "assignment_expired"
-            job.error = assignment.error
-
-        if worker is not None:
-            worker.active_jobs = max(0, worker.active_jobs - 1)
-            worker.last_activity_at = now
-            self._refresh_worker_status(worker, at=now, allow_revive=False)
-
-        await self.session.commit()
-        return True
 
     async def _lock(self, worker_id: uuid.UUID, *, with_queues: bool = False) -> Worker:
         statement = select(Worker).where(Worker.id == worker_id)

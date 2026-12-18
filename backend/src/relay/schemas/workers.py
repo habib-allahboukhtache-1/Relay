@@ -79,6 +79,7 @@ class WorkerHeartbeatResponse(BaseModel):
     active_jobs: int
     available_capacity: int
     drain_requested: bool
+    cancelled_assignment_ids: list[uuid.UUID] = Field(default_factory=list)
     lease_seconds: int
     lease_expires_at: datetime
     server_time: datetime

@@ -18,11 +18,13 @@ from relay.api.errors import (
     validation_exception_handler,
 )
 from relay.api.routes import (
+    dead_letters,
     health,
     internal_jobs,
     internal_workers,
     jobs,
     queues,
+    reliability,
     workers,
 )
 from relay.core.config import settings
@@ -113,5 +115,7 @@ app.include_router(health.router)
 app.include_router(jobs.router)
 app.include_router(queues.router)
 app.include_router(workers.router)
+app.include_router(reliability.router)
+app.include_router(dead_letters.router)
 app.include_router(internal_workers.router)
 app.include_router(internal_jobs.router)

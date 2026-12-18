@@ -37,6 +37,22 @@ async def always_fails(context: TaskContext) -> None:
     )
 
 
+async def flaky_once(context: TaskContext) -> dict[str, object]:
+    if context.attempt_number < 2:
+        raise TaskFailed(
+            "transient_attempt",
+            "This example fails on its first attempt and succeeds afterwards.",
+            retryable=True,
+        )
+    return {"attempt": context.attempt_number, "recovered": True}
+
+
+async def recoverable(context: TaskContext) -> dict[str, object]:
+    if context.attempt_number < 2:
+        await asyncio.sleep(10)
+    return {"attempt": context.attempt_number, "recovered": True}
+
+
 async def sleepy(context: TaskContext) -> dict[str, float]:
     seconds = 1.0
     if isinstance(context.payload, dict):
@@ -53,5 +69,7 @@ def build_example_registry() -> TaskRegistry:
     registry.register("examples.echo")(echo)
     registry.register("examples.structured")(structured)
     registry.register("examples.always_fails")(always_fails)
+    registry.register("examples.flaky_once")(flaky_once)
+    registry.register("examples.recoverable")(recoverable)
     registry.register("examples.sleep")(sleepy)
     return registry

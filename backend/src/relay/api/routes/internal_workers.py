@@ -44,13 +44,16 @@ async def get_current_worker(worker: WorkerDep, session: SessionDep) -> WorkerRe
 async def heartbeat(
     body: WorkerHeartbeat, worker: WorkerDep, session: SessionDep
 ) -> WorkerHeartbeatResponse:
-    updated, server_time, lease_expires_at = await WorkerService(session).heartbeat(worker.id, body)
+    updated, server_time, lease_expires_at, cancelled_assignment_ids = await WorkerService(
+        session
+    ).heartbeat(worker.id, body)
     return WorkerHeartbeatResponse(
         worker_id=updated.id,
         status=updated.status,
         active_jobs=updated.active_jobs,
         available_capacity=updated.available_capacity,
         drain_requested=updated.draining_requested,
+        cancelled_assignment_ids=cancelled_assignment_ids,
         lease_seconds=settings.assignment_lease_seconds,
         lease_expires_at=lease_expires_at,
         server_time=server_time,

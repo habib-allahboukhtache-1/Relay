@@ -1,20 +1,44 @@
+import hashlib
+import json
 import uuid
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from relay.domain.retry import RetryPolicy
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
 from relay.schemas.jobs import JobCreate, JobOrder
 from relay.services.clock import database_now
 from relay.services.errors import (
+    ConflictError,
+    IdempotencyKeyConflictError,
     NotFoundError,
     QueueInactiveError,
-    RunningJobCancellationError,
 )
 from relay.services.state import apply_transition
+
+_ACTIVE_RETRYABLE_STATES = {JobStatus.PENDING, JobStatus.QUEUED, JobStatus.RETRY_WAIT}
+
+
+@dataclass(frozen=True)
+class SubmissionResult:
+    job: Job
+    replayed: bool
+
+
+def submission_fingerprint(data: JobCreate) -> str:
+    canonical = json.dumps(
+        data.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 class JobService:
@@ -28,6 +52,19 @@ class JobService:
         self.session = session
 
     async def submit(self, data: JobCreate) -> Job:
+        return (await self.submit_idempotent(data, idempotency_key=None)).job
+
+    async def submit_idempotent(
+        self, data: JobCreate, *, idempotency_key: str | None
+    ) -> SubmissionResult:
+        fingerprint = submission_fingerprint(data)
+        if idempotency_key is not None:
+            existing = await self.session.scalar(
+                select(Job).where(Job.idempotency_key == idempotency_key)
+            )
+            if existing is not None:
+                return self._replay(existing, fingerprint, idempotency_key)
+
         queue = await self.session.scalar(
             select(Queue).where(Queue.id == data.queue_id).with_for_update(read=True)
         )
@@ -38,6 +75,12 @@ class JobService:
 
         now = await database_now(self.session)
         priority = queue.default_priority if data.priority is None else data.priority
+        retry_policy = data.retry_policy or RetryPolicy.model_validate(queue.default_retry_policy)
+        timeout_seconds = (
+            data.timeout_seconds
+            if data.timeout_seconds is not None
+            else queue.default_timeout_seconds
+        )
         job = Job(
             name=data.name,
             task_type=data.task_type,
@@ -47,18 +90,33 @@ class JobService:
             job_metadata=data.metadata,
             priority=priority,
             scheduled_at=data.scheduled_at,
-            timeout_seconds=data.timeout_seconds,
+            timeout_seconds=timeout_seconds,
+            retry_policy=retry_policy.model_dump(mode="json"),
+            attempt_count=0,
+            idempotency_key=idempotency_key,
+            request_fingerprint=fingerprint if idempotency_key else None,
             status=JobStatus.PENDING,
         )
         self.session.add(job)
-        await self.session.flush()
 
-        if data.scheduled_at is None or data.scheduled_at <= now:
-            apply_transition(job, JobStatus.QUEUED, at=now)
+        try:
+            await self.session.flush()
 
-        await self.session.commit()
+            if data.scheduled_at is None or data.scheduled_at <= now:
+                apply_transition(job, JobStatus.QUEUED, at=now)
+
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+            if idempotency_key is not None:
+                existing = await self.session.scalar(
+                    select(Job).where(Job.idempotency_key == idempotency_key)
+                )
+                if existing is not None:
+                    return self._replay(existing, fingerprint, idempotency_key)
+            raise
         await self.session.refresh(job)
-        return job
+        return SubmissionResult(job=job, replayed=False)
 
     async def get(self, job_id: uuid.UUID) -> Job:
         job = await self.session.get(Job, job_id)
@@ -96,21 +154,48 @@ class JobService:
             )
 
         total = await self.session.scalar(select(func.count()).select_from(Job).where(*conditions))
-        ordering = (
-            (Job.priority.desc(), Job.created_at.asc(), Job.id.asc())
-            if order is JobOrder.PRIORITY
-            else (Job.created_at.desc(), Job.id.desc())
-        )
+        ordering: tuple[Any, ...]
+        if order is JobOrder.PRIORITY:
+            ordering = (Job.priority.desc(), Job.created_at.asc(), Job.id.asc())
+        elif order is JobOrder.RETRY_DUE:
+            ordering = (Job.next_retry_at.asc(), Job.id.asc())
+        else:
+            ordering = (Job.created_at.desc(), Job.id.desc())
         statement = select(Job).where(*conditions).order_by(*ordering).limit(limit).offset(offset)
         items = list((await self.session.scalars(statement)).all())
         return items, total or 0
 
     async def cancel(self, job_id: uuid.UUID) -> Job:
         job = await self._lock(job_id)
-        if job.status is JobStatus.RUNNING:
-            raise RunningJobCancellationError(job_id)
         now = await database_now(self.session)
+
+        if job.status is JobStatus.RUNNING:
+            if job.cancel_requested_at is None:
+                job.cancel_requested_at = now
+                job.updated_at = now
+            await self.session.commit()
+            await self.session.refresh(job)
+            return job
+
         apply_transition(job, JobStatus.CANCELLED, at=now)
+        job.next_retry_at = None
+        await self.session.commit()
+        await self.session.refresh(job)
+        return job
+
+    async def update_retry_policy(self, job_id: uuid.UUID, policy: RetryPolicy) -> Job:
+        job = await self._lock(job_id)
+        if job.status not in _ACTIVE_RETRYABLE_STATES:
+            raise ConflictError(
+                f"Retry policy cannot be changed while the job is {job.status.value}."
+            )
+        job.retry_policy = policy.model_dump(mode="json")
+        if job.status is JobStatus.RETRY_WAIT:
+            now = await database_now(self.session)
+            job.next_retry_at = now + timedelta(
+                seconds=policy.delay_for_attempt(max(1, job.attempt_count))
+            )
+            job.updated_at = now
         await self.session.commit()
         await self.session.refresh(job)
         return job
@@ -119,6 +204,7 @@ class JobService:
         job = await self._lock(job_id)
         now = await database_now(self.session)
         apply_transition(job, JobStatus.RUNNING, at=now)
+        job.attempt_count += 1
         await self.session.commit()
         await self.session.refresh(job)
         return job
@@ -128,6 +214,7 @@ class JobService:
         now = await database_now(self.session)
         apply_transition(job, JobStatus.COMPLETED, at=now)
         job.result = result
+        job.next_retry_at = None
         await self.session.commit()
         await self.session.refresh(job)
         return job
@@ -144,6 +231,7 @@ class JobService:
         apply_transition(job, JobStatus.FAILED, at=now)
         job.error = error
         job.failure_reason = failure_reason
+        job.next_retry_at = None
         await self.session.commit()
         await self.session.refresh(job)
         return job
@@ -153,3 +241,8 @@ class JobService:
         if job is None:
             raise NotFoundError(f"Job {job_id} was not found.")
         return job
+
+    def _replay(self, existing: Job, fingerprint: str, idempotency_key: str) -> SubmissionResult:
+        if existing.request_fingerprint != fingerprint:
+            raise IdempotencyKeyConflictError(idempotency_key)
+        return SubmissionResult(job=existing, replayed=True)

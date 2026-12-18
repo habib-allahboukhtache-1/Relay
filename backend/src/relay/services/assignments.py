@@ -13,7 +13,11 @@ from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
-from relay.schemas.assignments import AssignmentComplete, AssignmentFailure
+from relay.schemas.assignments import (
+    AssignmentCancellation,
+    AssignmentComplete,
+    AssignmentFailure,
+)
 from relay.services.clock import database_now
 from relay.services.errors import (
     AssignmentNotActiveError,
@@ -24,6 +28,8 @@ from relay.services.errors import (
     WorkerAtCapacityError,
     WorkerNotEligibleError,
 )
+from relay.services.failures import FailureCategory, FailureRecord
+from relay.services.outcomes import JobOutcomeService
 from relay.services.state import apply_transition
 from relay.services.worker_state import apply_worker_status
 
@@ -32,6 +38,10 @@ from relay.services.worker_state import apply_worker_status
 class ClaimResult:
     assignment: JobAssignment
     job: Job
+
+
+def _duration_ms(start: datetime, end: datetime) -> int:
+    return max(0, int((end - start).total_seconds() * 1000))
 
 
 class AssignmentService:
@@ -75,13 +85,19 @@ class AssignmentService:
 
         now = await database_now(self.session)
         apply_transition(job, JobStatus.RUNNING, at=now)
+        job.attempt_count += 1
         assignment = JobAssignment(
             job_id=job.id,
             worker_id=worker.id,
-            attempt_number=1,
+            attempt_number=job.attempt_count,
             status=AssignmentStatus.ACTIVE,
             claimed_at=now,
             lease_expires_at=now + timedelta(seconds=settings.assignment_lease_seconds),
+            deadline_at=(
+                now + timedelta(seconds=job.timeout_seconds)
+                if job.timeout_seconds is not None
+                else None
+            ),
         )
         self.session.add(assignment)
 
@@ -110,9 +126,12 @@ class AssignmentService:
         job.result = data.result
         job.error = None
         job.failure_reason = None
+        job.next_retry_at = None
+        job.cancel_requested_at = None
 
         assignment.status = AssignmentStatus.COMPLETED
         assignment.finished_at = now
+        assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.result = data.result
         assignment.execution_metadata = data.execution_metadata
 
@@ -133,13 +152,48 @@ class AssignmentService:
         )
         now = await database_now(self.session)
 
-        apply_transition(job, JobStatus.FAILED, at=now)
-        job.error = data.error
-        job.failure_reason = data.failure_reason
+        failure = FailureRecord(
+            category=(
+                FailureCategory.TIMEOUT
+                if data.timed_out
+                else FailureCategory.RETRYABLE
+                if data.retryable
+                else FailureCategory.PERMANENT
+            ),
+            code=data.code,
+            message=data.message,
+            error_type=data.error_type,
+            retryable=data.retryable,
+            details=data.details,
+        )
+        await JobOutcomeService(self.session).settle_failure(job, assignment, failure, now=now)
 
         assignment.status = AssignmentStatus.FAILED
         assignment.finished_at = now
-        assignment.error = data.error
+        assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
+        assignment.execution_metadata = data.execution_metadata
+
+        self._release_capacity(worker, at=now)
+        await self.session.commit()
+        await self.session.refresh(assignment)
+        await self.session.refresh(job)
+        return assignment, job
+
+    async def cancel(
+        self,
+        worker_id: uuid.UUID,
+        assignment_id: uuid.UUID,
+        data: AssignmentCancellation,
+    ) -> tuple[JobAssignment, Job]:
+        worker, assignment, job = await self._lock_report(
+            worker_id, assignment_id, data.fencing_token
+        )
+        now = await database_now(self.session)
+
+        await JobOutcomeService(self.session).settle_cancelled(job, assignment, now=now)
+        assignment.status = AssignmentStatus.CANCELLED
+        assignment.finished_at = now
+        assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.execution_metadata = data.execution_metadata
 
         self._release_capacity(worker, at=now)
@@ -177,6 +231,78 @@ class AssignmentService:
             ).all()
         )
         return assignments, total or 0
+
+    async def list_all(
+        self,
+        *,
+        status: AssignmentStatus | None = None,
+        worker_id: uuid.UUID | None = None,
+        job_id: uuid.UUID | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[JobAssignment], int]:
+        conditions = []
+        if status is not None:
+            conditions.append(JobAssignment.status == status)
+        if worker_id is not None:
+            conditions.append(JobAssignment.worker_id == worker_id)
+        if job_id is not None:
+            conditions.append(JobAssignment.job_id == job_id)
+        total = await self.session.scalar(
+            select(func.count()).select_from(JobAssignment).where(*conditions)
+        )
+        assignments = list(
+            (
+                await self.session.scalars(
+                    select(JobAssignment)
+                    .where(*conditions)
+                    .order_by(JobAssignment.claimed_at.desc(), JobAssignment.id.desc())
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+        return assignments, total or 0
+
+    async def list_for_job(
+        self,
+        job_id: uuid.UUID,
+        *,
+        status: AssignmentStatus | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[JobAssignment], int]:
+        if await self.session.get(Job, job_id) is None:
+            raise NotFoundError(f"Job {job_id} was not found.")
+        conditions = [JobAssignment.job_id == job_id]
+        if status is not None:
+            conditions.append(JobAssignment.status == status)
+        total = await self.session.scalar(
+            select(func.count()).select_from(JobAssignment).where(*conditions)
+        )
+        assignments = list(
+            (
+                await self.session.scalars(
+                    select(JobAssignment)
+                    .where(*conditions)
+                    .order_by(JobAssignment.attempt_number.desc())
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+        return assignments, total or 0
+
+    async def get_attempt(self, job_id: uuid.UUID, assignment_id: uuid.UUID) -> JobAssignment:
+        assignment = await self.session.scalar(
+            select(JobAssignment).where(
+                JobAssignment.id == assignment_id,
+                JobAssignment.job_id == job_id,
+            )
+        )
+        if assignment is None:
+            raise AssignmentNotFoundError(f"Assignment {assignment_id} was not found.")
+        return assignment
 
     async def _lock_worker(self, worker_id: uuid.UUID) -> Worker:
         worker = await self.session.scalar(

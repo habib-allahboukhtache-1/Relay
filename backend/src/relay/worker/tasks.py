@@ -16,17 +16,21 @@ class TaskFailed(Exception):
         code: str,
         message: str,
         details: dict[str, Any] | None = None,
+        *,
+        retryable: bool | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.details = details
+        self.retryable = retryable
 
 
 @dataclass(frozen=True)
 class TaskContext:
     job_id: uuid.UUID
     assignment_id: uuid.UUID
+    attempt_number: int
     task_type: str
     payload: JsonValue
     metadata: dict[str, JsonValue] | None

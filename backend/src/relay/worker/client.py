@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 
 from relay.schemas.assignments import (
+    AssignmentCancellation,
     AssignmentComplete,
     AssignmentFailure,
     ClaimedJob,
@@ -87,6 +88,16 @@ class WorkerAPIClient:
     async def fail(self, assignment_id: uuid.UUID, data: AssignmentFailure) -> ReportedExecution:
         response = await self._client.post(
             f"/internal/v1/assignments/{assignment_id}/fail",
+            json=data.model_dump(mode="json"),
+            headers=self._auth_headers(),
+        )
+        return ReportedExecution.model_validate(self._body(response))
+
+    async def cancel_assignment(
+        self, assignment_id: uuid.UUID, data: AssignmentCancellation
+    ) -> ReportedExecution:
+        response = await self._client.post(
+            f"/internal/v1/assignments/{assignment_id}/cancel",
             json=data.model_dump(mode="json"),
             headers=self._auth_headers(),
         )

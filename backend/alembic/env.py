@@ -3,10 +3,10 @@ from logging.config import fileConfig
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
+import relay.models  # noqa: F401 - register every table on the metadata
 from alembic import context
 from relay.core.config import settings
 from relay.db.base import Base
-from relay.models import Job, JobAssignment, Queue, Worker  # noqa: F401 - register tables on metadata  # noqa: F401 - register tables on metadata
 
 config = context.config
 

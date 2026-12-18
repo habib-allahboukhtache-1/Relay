@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from relay.domain.retry import DEFAULT_RETRY_POLICY
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
@@ -22,6 +23,10 @@ class QueueService:
             name=data.name,
             description=data.description,
             default_priority=data.default_priority,
+            default_timeout_seconds=data.default_timeout_seconds,
+            default_retry_policy=(data.default_retry_policy or DEFAULT_RETRY_POLICY).model_dump(
+                mode="json"
+            ),
         )
         self.session.add(queue)
         try:
@@ -54,7 +59,7 @@ class QueueService:
         if queue is None:
             raise NotFoundError(f"Queue {queue_id} was not found.")
 
-        changes = data.model_dump(exclude_unset=True)
+        changes = data.model_dump(exclude_unset=True, mode="json")
         for field, value in changes.items():
             setattr(queue, field, value)
 

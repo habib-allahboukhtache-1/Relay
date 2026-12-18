@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response, status
 from relay.api.deps import SessionDep
 from relay.api.worker_auth import WorkerDep
 from relay.schemas.assignments import (
+    AssignmentCancellation,
     AssignmentComplete,
     AssignmentFailure,
     AssignmentRead,
@@ -63,6 +64,23 @@ async def fail_assignment(
     session: SessionDep,
 ) -> ReportedExecution:
     assignment, job = await AssignmentService(session).fail(worker.id, assignment_id, body)
+    return ReportedExecution(
+        assignment=AssignmentRead.model_validate(assignment),
+        job=JobRead.model_validate(job),
+    )
+
+
+@router.post(
+    "/assignments/{assignment_id}/cancel",
+    response_model=ReportedExecution,
+)
+async def cancel_assignment(
+    assignment_id: uuid.UUID,
+    body: AssignmentCancellation,
+    worker: WorkerDep,
+    session: SessionDep,
+) -> ReportedExecution:
+    assignment, job = await AssignmentService(session).cancel(worker.id, assignment_id, body)
     return ReportedExecution(
         assignment=AssignmentRead.model_validate(assignment),
         job=JobRead.model_validate(job),

@@ -12,8 +12,19 @@ import structlog
 from pydantic import ValidationError
 
 from relay import __version__
-from relay.schemas.assignments import AssignmentComplete, AssignmentFailure, ClaimedJob
+from relay.schemas.assignments import (
+    AssignmentCancellation,
+    AssignmentComplete,
+    AssignmentFailure,
+    ClaimedJob,
+)
 from relay.schemas.workers import WorkerRegister
+from relay.services.failures import (
+    FailureCategory,
+    FailureRecord,
+    classify_exception,
+    task_failure,
+)
 from relay.worker.client import WorkerAPIClient, WorkerAPIError
 from relay.worker.tasks import TaskContext, TaskFailed, TaskRegistry
 
@@ -45,6 +56,7 @@ class WorkerRuntime:
         self.registry = registry
         self.client = client or WorkerAPIClient(config.base_url)
         self._active: dict[uuid.UUID, asyncio.Task[None]] = {}
+        self._cancel_requested: set[uuid.UUID] = set()
         self._heartbeat_task: asyncio.Task[None] | None = None
         self._heartbeat_interval = 10.0
         self._draining = False
@@ -98,6 +110,15 @@ class WorkerRuntime:
                 if response.drain_requested and not self._draining:
                     logger.info("worker_drain_requested")
                     self._draining = True
+                for assignment_id in response.cancelled_assignment_ids:
+                    task = self._active.get(assignment_id)
+                    if task is not None:
+                        self._cancel_requested.add(assignment_id)
+                        logger.info(
+                            "job_cancel_requested",
+                            assignment_id=str(assignment_id),
+                        )
+                        task.cancel()
             except WorkerAPIError as exc:
                 if exc.status_code == 401:
                     logger.error("worker_authentication_lost", error=str(exc))
@@ -142,6 +163,7 @@ class WorkerRuntime:
                 _: asyncio.Task[None], assignment_id: uuid.UUID = claimed.assignment_id
             ) -> None:
                 self._active.pop(assignment_id, None)
+                self._cancel_requested.discard(assignment_id)
 
             task.add_done_callback(discard)
             logger.info(
@@ -158,10 +180,12 @@ class WorkerRuntime:
             job_id=str(job.id),
             assignment_id=str(claimed.assignment_id),
             task_type=job.task_type,
+            attempt_number=job.attempt_count,
         )
         context = TaskContext(
             job_id=job.id,
             assignment_id=claimed.assignment_id,
+            attempt_number=job.attempt_count,
             task_type=job.task_type,
             payload=job.payload,
             metadata=job.metadata,
@@ -178,7 +202,10 @@ class WorkerRuntime:
                 )
             outcome = handler(context)
             if inspect.isawaitable(outcome):
-                outcome = await outcome
+                if job.timeout_seconds is not None:
+                    outcome = await asyncio.wait_for(outcome, timeout=job.timeout_seconds)
+                else:
+                    outcome = await outcome
             self._ensure_reportable_result(outcome)
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
             await self.client.complete(
@@ -194,70 +221,72 @@ class WorkerRuntime:
             await self._report_failure(
                 claimed,
                 started,
-                code=exc.code,
-                message=exc.message,
-                details=exc.details,
-                failure_reason="task_failed",
+                task_failure(
+                    exc.code,
+                    exc.message,
+                    retryable=exc.retryable is True,
+                    details=exc.details,
+                ),
             )
         except ValidationError as exc:
             await self._report_failure(
                 claimed,
                 started,
-                code="invalid_payload",
-                message="The job payload could not be validated.",
-                details={
-                    "errors": [
-                        {
-                            "location": list(error.get("loc", ())),
-                            "message": error.get("msg", "Invalid value"),
-                            "type": error.get("type", "value_error"),
-                        }
-                        for error in exc.errors(include_url=False)
-                    ]
-                },
-                failure_reason="invalid_payload",
+                FailureRecord(
+                    category=FailureCategory.PERMANENT,
+                    code="invalid_payload",
+                    message="The job payload could not be validated.",
+                    error_type="ValidationError",
+                    retryable=False,
+                    details={
+                        "errors": [
+                            {
+                                "location": list(error.get("loc", ())),
+                                "message": error.get("msg", "Invalid value"),
+                                "type": error.get("type", "value_error"),
+                            }
+                            for error in exc.errors(include_url=False)
+                        ]
+                    },
+                ),
             )
+        except TimeoutError:
+            await self._report_failure(claimed, started, classify_exception(TimeoutError()))
         except asyncio.CancelledError:
+            if claimed.assignment_id in self._cancel_requested:
+                await self._report_cancelled(claimed, started)
+                return
             raise
         except Exception as exc:
             bound_logger.exception("job_handler_crashed")
-            await self._report_failure(
-                claimed,
-                started,
-                code="handler_exception",
-                message=str(exc) or type(exc).__name__,
-                details={"exception_type": type(exc).__name__},
-                failure_reason="handler_exception",
-            )
+            await self._report_failure(claimed, started, classify_exception(exc))
 
     async def _report_failure(
         self,
         claimed: ClaimedJob,
         started: float,
-        *,
-        code: str,
-        message: str,
-        details: dict[str, Any] | None,
-        failure_reason: str,
+        failure: FailureRecord,
     ) -> None:
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
-        error: dict[str, Any] = {"code": code, "message": message}
-        if details:
-            error["details"] = details
         try:
             await self.client.fail(
                 claimed.assignment_id,
                 AssignmentFailure(
                     fencing_token=claimed.fencing_token,
-                    error=error,
-                    failure_reason=failure_reason,
+                    code=failure.code,
+                    message=failure.message,
+                    error_type=failure.error_type,
+                    retryable=failure.retryable,
+                    timed_out=failure.category is FailureCategory.TIMEOUT,
+                    details=failure.details,
                     execution_metadata={"duration_ms": duration_ms},
                 ),
             )
             logger.info(
                 "job_failure_reported",
                 assignment_id=str(claimed.assignment_id),
-                failure_reason=failure_reason,
+                failure_reason=failure.code,
+                retryable=failure.retryable,
                 duration_ms=duration_ms,
             )
         except WorkerAPIError as exc:
@@ -269,6 +298,33 @@ class WorkerRuntime:
         except Exception:
             logger.exception(
                 "job_failure_report_error",
+                assignment_id=str(claimed.assignment_id),
+            )
+
+    async def _report_cancelled(self, claimed: ClaimedJob, started: float) -> None:
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        try:
+            await self.client.cancel_assignment(
+                claimed.assignment_id,
+                AssignmentCancellation(
+                    fencing_token=claimed.fencing_token,
+                    execution_metadata={"duration_ms": duration_ms},
+                ),
+            )
+            logger.info(
+                "job_cancellation_reported",
+                assignment_id=str(claimed.assignment_id),
+                duration_ms=duration_ms,
+            )
+        except WorkerAPIError as exc:
+            logger.error(
+                "job_cancellation_report_rejected",
+                assignment_id=str(claimed.assignment_id),
+                error=str(exc),
+            )
+        except Exception:
+            logger.exception(
+                "job_cancellation_report_error",
                 assignment_id=str(claimed.assignment_id),
             )
 

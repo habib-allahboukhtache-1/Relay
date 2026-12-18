@@ -10,7 +10,15 @@ ALLOWED_TRANSITIONS: Mapping[JobStatus, frozenset[JobStatus]] = MappingProxyType
     {
         JobStatus.PENDING: frozenset({JobStatus.QUEUED, JobStatus.CANCELLED}),
         JobStatus.QUEUED: frozenset({JobStatus.RUNNING, JobStatus.CANCELLED}),
-        JobStatus.RUNNING: frozenset({JobStatus.COMPLETED, JobStatus.FAILED}),
+        JobStatus.RUNNING: frozenset(
+            {
+                JobStatus.COMPLETED,
+                JobStatus.FAILED,
+                JobStatus.RETRY_WAIT,
+                JobStatus.CANCELLED,
+            }
+        ),
+        JobStatus.RETRY_WAIT: frozenset({JobStatus.QUEUED, JobStatus.CANCELLED}),
         JobStatus.COMPLETED: frozenset(),
         JobStatus.FAILED: frozenset(),
         JobStatus.CANCELLED: frozenset(),
@@ -43,7 +51,8 @@ def apply_transition(job: Job, target: JobStatus, *, at: datetime) -> None:
     job.updated_at = at
 
     if target is JobStatus.RUNNING:
-        job.started_at = at
+        if job.started_at is None:
+            job.started_at = at
     elif target in {JobStatus.COMPLETED, JobStatus.FAILED}:
         job.completed_at = at
         if job.started_at is not None:

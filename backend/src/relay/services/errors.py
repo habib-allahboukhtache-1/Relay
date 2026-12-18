@@ -118,3 +118,21 @@ class InvalidFencingTokenError(ConflictError):
     def __init__(self, assignment_id: object) -> None:
         super().__init__(f"The fencing token for assignment {assignment_id} is not current.")
         self.assignment_id = assignment_id
+
+
+class IdempotencyKeyConflictError(ConflictError):
+    code = "idempotency_key_conflict"
+
+    def __init__(self, key: str) -> None:
+        super().__init__(
+            f"Idempotency key '{key}' was already used with a different request payload."
+        )
+        self.key = key
+
+
+class DeadLetterNotFoundError(NotFoundError):
+    code = "dead_letter_not_found"
+
+
+class DeadLetterStateConflictError(ConflictError):
+    code = "dead_letter_state_conflict"

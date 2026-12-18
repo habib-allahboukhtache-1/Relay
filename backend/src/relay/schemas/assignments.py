@@ -18,8 +18,14 @@ class AssignmentRead(BaseModel):
     status: AssignmentStatus
     claimed_at: datetime
     lease_expires_at: datetime
+    deadline_at: datetime | None
     finished_at: datetime | None
+    failure_reason: str | None
+    error_category: str | None
+    duration_ms: int | None
     execution_metadata: dict[str, JsonValue] | None
+    result: JsonValue | None
+    error: dict[str, JsonValue] | None
     created_at: datetime
     updated_at: datetime
 
@@ -48,8 +54,19 @@ class AssignmentFailure(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fencing_token: uuid.UUID
-    error: dict[str, JsonValue] | None = None
-    failure_reason: str = Field(default="execution_failed", min_length=1, max_length=64)
+    code: str = Field(default="execution_failed", min_length=1, max_length=100)
+    message: str = Field(default="Task execution failed.", min_length=1, max_length=2000)
+    error_type: str | None = Field(default=None, max_length=200)
+    retryable: bool = False
+    timed_out: bool = False
+    details: dict[str, JsonValue] | None = None
+    execution_metadata: dict[str, JsonValue] | None = None
+
+
+class AssignmentCancellation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fencing_token: uuid.UUID
     execution_metadata: dict[str, JsonValue] | None = None
 
 

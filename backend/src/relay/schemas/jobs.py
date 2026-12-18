@@ -5,6 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from relay.domain.retry import RetryPolicy
 from relay.models.job_status import JobStatus
 from relay.schemas.common import Page
 
@@ -14,6 +15,7 @@ MAX_PAYLOAD_BYTES = 256 * 1024
 class JobOrder(StrEnum):
     CREATED_DESC = "created_desc"
     PRIORITY = "priority"
+    RETRY_DUE = "retry_due"
 
 
 class JobCreate(BaseModel):
@@ -27,6 +29,7 @@ class JobCreate(BaseModel):
     priority: int | None = Field(default=None, ge=0, le=100)
     scheduled_at: datetime | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, le=86_400)
+    retry_policy: RetryPolicy | None = None
     external_reference_id: str | None = Field(default=None, max_length=255)
 
     @field_validator("scheduled_at")
@@ -58,6 +61,12 @@ class JobRead(BaseModel):
     status: JobStatus
     scheduled_at: datetime | None
     timeout_seconds: int | None
+    retry_policy: RetryPolicy
+    attempt_count: int
+    next_retry_at: datetime | None
+    cancel_requested_at: datetime | None
+    idempotency_key: str | None
+    replayed_from_job_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
     started_at: datetime | None
@@ -71,3 +80,9 @@ class JobRead(BaseModel):
 
 class JobPage(Page[JobRead]):
     pass
+
+
+class RetryPolicyUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    retry_policy: RetryPolicy

@@ -40,4 +40,4 @@ Thumbs.db
 # Runtime data
 *.db
 *.sqlite3
-logs/
+/logs/

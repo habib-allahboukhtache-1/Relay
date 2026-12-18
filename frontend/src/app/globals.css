@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-background: #f4f7fb;
+  --color-foreground: #152235;
+  --color-surface: #ffffff;
+  --color-surface-raised: #eaf0f7;
+  --color-muted: #eaf0f7;
+  --color-muted-foreground: #53657c;
+  --color-border: #d5e0ec;
+  --color-input: #d5e0ec;
+  --color-ring: #0f9f75;
+  --color-primary: #0f9f75;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #2563c9;
+  --color-secondary-foreground: #ffffff;
+  --color-info: #2563c9;
+  --color-info-foreground: #ffffff;
+  --color-success: #0f9f75;
+  --color-success-foreground: #ffffff;
+  --color-warning: #a96400;
+  --color-warning-foreground: #ffffff;
+  --color-destructive: #c83c48;
+  --color-destructive-foreground: #ffffff;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-full: 9999px;
+}
+
+.dark {
+  --color-background: #080e1a;
+  --color-foreground: #e7eef8;
+  --color-surface: #0d1624;
+  --color-surface-raised: #111d2e;
+  --color-muted: #111d2e;
+  --color-muted-foreground: #8fa2bb;
+  --color-border: #1c2b40;
+  --color-input: #1c2b40;
+  --color-ring: #4fd1a5;
+  --color-primary: #4fd1a5;
+  --color-primary-foreground: #06130e;
+  --color-secondary: #75a7ff;
+  --color-secondary-foreground: #06101f;
+  --color-info: #75a7ff;
+  --color-info-foreground: #06101f;
+  --color-success: #4fd1a5;
+  --color-success-foreground: #06130e;
+  --color-warning: #e8ad4a;
+  --color-warning-foreground: #1b1203;
+  --color-destructive: #f2777a;
+  --color-destructive-foreground: #1d0708;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

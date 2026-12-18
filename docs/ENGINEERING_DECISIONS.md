@@ -197,3 +197,72 @@ This document is the decision log for Relay. Each entry records the context, dec
 - Initial views can render authoritative data without exposing internal credentials.
 - Real-time behavior later needs an explicit refresh or event strategy.
 - Client bundles contain interaction, not orchestration policy.
+
+## ADR-015 - Lifecycle states are explicit and terminal states immutable
+
+**Status:** Accepted
+
+**Context.** The engine needs states that workers, schedulers, and operators can share without ambiguous meanings.
+
+**Decision.** Phase 2 uses `PENDING`, `QUEUED`, `RUNNING`, `COMPLETED`, `FAILED`, and `CANCELLED`. Transitions are centralized in `relay.services.state`. A retry-wait state is deliberately deferred to Phase 4.
+
+**Consequences.**
+
+- `PENDING` currently means "accepted but not eligible", primarily future-scheduled work.
+- `RUNNING -> CANCELLED` waits for worker cooperation rather than pretending cancellation is immediate.
+- Terminal jobs are never reopened; future retries create linked jobs.
+
+## ADR-016 - Higher numeric priority runs first
+
+**Status:** Accepted
+
+**Context.** Queue ordering must be unambiguous and efficient to query.
+
+**Decision.** Priority is an integer from 0 to 100. Higher values run first. Equal priorities are FIFO by creation time, then UUID. Dispatch order is `priority DESC, created_at ASC, id ASC`.
+
+**Consequences.**
+
+- Jobs inherit a queue default when priority is omitted.
+- A descending-priority composite index supports dispatch queries.
+- Strict global FIFO is not promised across concurrent workers.
+
+## ADR-017 - Write services own short row-locked transactions
+
+**Status:** Accepted
+
+**Context.** Concurrent submissions, queue changes, and cancellations can otherwise observe stale state.
+
+**Decision.** Submission holds a shared queue lock; queue mutation and job transitions hold exclusive row locks. Each write service commits exactly one unit of work. No lock is held while user code executes.
+
+**Consequences.**
+
+- Concurrent cancellation has a single winner.
+- Queue deactivation cannot race a submission that already observed an active queue.
+- Distributed claiming in Phase 3 must use `SKIP LOCKED` rather than these single-row patterns.
+
+## ADR-018 - Deactivation blocks new work without cancelling existing work
+
+**Status:** Accepted
+
+**Context.** Operators need a reversible way to stop intake without silently destroying queued jobs.
+
+**Decision.** An inactive queue rejects new submissions. Its existing jobs keep their state. Phase 3 decides how claiming treats inactive queues.
+
+**Consequences.**
+
+- Deactivation is safe and reversible.
+- Queue semantics remain explicit as workers are introduced.
+
+## ADR-019 - Offset pagination for the core engine
+
+**Status:** Accepted
+
+**Context.** Phase 2 needs deterministic pagination without building the final high-volume query layer.
+
+**Decision.** List endpoints use `limit` and `offset` with stable ordering and a total count.
+
+**Consequences.**
+
+- Pages are simple and inspectable.
+- Deep offsets and concurrent writes can shift results.
+- Phase 9 may add cursor pagination for the dispatch hot path.

@@ -21,10 +21,10 @@ export type ControlPlaneState =
   | { kind: 'degraded'; data: ReadinessResponse }
   | { kind: 'unreachable'; message: string }
 
-const API_URL = process.env.RELAY_API_URL ?? 'http://localhost:8000'
+export const API_URL = process.env.RELAY_API_URL ?? 'http://localhost:8000'
 const REQUEST_TIMEOUT_MS = 5000
 
-async function fetchJson<T>(path: string): Promise<T> {
+export async function fetchJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     cache: 'no-store',
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

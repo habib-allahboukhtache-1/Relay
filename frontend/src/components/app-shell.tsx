@@ -16,7 +16,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const nav = (
     <nav aria-label="Main" className="flex flex-col gap-0.5">
       {navigation.map((item) => {
-        const active = item.available && pathname === item.href
+        const active =
+          item.available &&
+          (pathname === item.href ||
+            (item.href !== '/' && pathname.startsWith(`${item.href}/`)))
         return item.available ? (
           <Link
             key={item.href}

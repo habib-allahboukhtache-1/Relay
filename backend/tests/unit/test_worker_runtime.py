@@ -52,6 +52,8 @@ def make_claimed_job(*, task_type: str = "test.task", payload: Any = None) -> Cl
             "cancel_requested_at": None,
             "idempotency_key": None,
             "replayed_from_job_id": None,
+            "dependency_condition": "ALL_SUCCESS",
+            "dependency_state": "NONE",
             "created_at": now,
             "updated_at": now,
             "started_at": now,

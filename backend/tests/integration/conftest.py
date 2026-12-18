@@ -24,8 +24,10 @@ async def clean_database() -> AsyncIterator[None]:
     async with engine.begin() as connection:
         await connection.execute(
             text(
-                "TRUNCATE TABLE job_assignments, worker_queue_subscriptions, "
-                "workers, jobs, queues RESTART IDENTITY CASCADE"
+                "TRUNCATE TABLE job_assignments, dead_letter_entries, job_dependencies, "
+                "worker_queue_subscriptions, workers, schedule_executions, schedules, "
+                "workflow_step_executions, workflow_executions, workflow_versions, "
+                "workflows, jobs, queues RESTART IDENTITY CASCADE"
             )
         )
     yield

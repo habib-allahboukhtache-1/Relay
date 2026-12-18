@@ -9,8 +9,16 @@ from relay.services.errors import InvalidJobTransitionError
 from relay.services.state import ALLOWED_TRANSITIONS, apply_transition, can_transition
 
 EXPECTED = {
-    JobStatus.PENDING: {JobStatus.QUEUED, JobStatus.CANCELLED},
-    JobStatus.QUEUED: {JobStatus.RUNNING, JobStatus.CANCELLED},
+    JobStatus.PENDING: {
+        JobStatus.QUEUED,
+        JobStatus.FAILED,
+        JobStatus.CANCELLED,
+    },
+    JobStatus.QUEUED: {
+        JobStatus.RUNNING,
+        JobStatus.PENDING,
+        JobStatus.CANCELLED,
+    },
     JobStatus.RUNNING: {
         JobStatus.COMPLETED,
         JobStatus.FAILED,

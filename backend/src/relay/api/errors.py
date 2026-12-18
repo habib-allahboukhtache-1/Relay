@@ -5,6 +5,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from relay.services.errors import DomainError
+
 _TITLES = {
     400: "Bad Request",
     401: "Unauthorized",
@@ -76,6 +78,17 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
         detail="The request did not match the expected schema.",
         code="request_validation_failed",
         errors=errors,
+    )
+
+
+async def domain_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, DomainError):
+        raise exc
+    return _problem(
+        request,
+        status=exc.status_code,
+        detail=exc.message,
+        code=exc.code,
     )
 
 

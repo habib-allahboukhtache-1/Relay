@@ -10,15 +10,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from relay.api.errors import (
+    domain_exception_handler,
     http_exception_handler,
     unhandled_exception_handler,
     validation_exception_handler,
 )
-from relay.api.routes import health
+from relay.api.routes import health, jobs, queues
 from relay.core.config import settings
 from relay.core.logging import configure_logging
 from relay.db.session import engine
 from relay.infrastructure.redis import redis_client
+from relay.services.errors import DomainError
 
 configure_logging()
 logger = structlog.get_logger()
@@ -90,6 +92,9 @@ async def request_logging_middleware(
 
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(DomainError, domain_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 app.include_router(health.router)
+app.include_router(jobs.router)
+app.include_router(queues.router)

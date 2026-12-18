@@ -52,9 +52,7 @@ class Job(TimestampMixin, Base):
         Index("ix_jobs_priority_created_at", text("priority DESC"), "created_at", "id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     task_type: Mapped[str] = mapped_column(String(128), nullable=False)
     queue_id: Mapped[uuid.UUID] = mapped_column(
@@ -68,9 +66,7 @@ class Job(TimestampMixin, Base):
     payload: Mapped[Any] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
-    job_metadata: Mapped[dict[str, Any] | None] = mapped_column(
-        "metadata", JSONB, nullable=True
-    )
+    job_metadata: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSONB, nullable=True)
 
     priority: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
     status: Mapped[JobStatus] = mapped_column(

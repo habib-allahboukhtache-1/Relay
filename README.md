@@ -2,19 +2,22 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 2: Core Job Engine.** Distributed execution, retries, schedules, workflows, SDKs, and analytics are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 3: Distributed Worker System.** Retries, schedules, workflows, SDKs, and analytics are not implemented yet.
 
-## Phase 2 scope
+## Phase 3 scope
 
-- Persistent queue management with activation controls and statistics.
-- Durable job submission with JSON payload validation.
-- A centralized `PENDING -> QUEUED -> RUNNING -> COMPLETED/FAILED` lifecycle with cancellation.
-- Priority ordering with FIFO tie-breaking.
-- Job retrieval, filtering, search, and pagination.
-- Versioned FastAPI endpoints with problem-details errors.
-- PostgreSQL models, constraints, indexes, and Alembic migrations.
-- Service, API, persistence, and concurrency tests against real PostgreSQL.
-- A real engine snapshot in the Overview UI.
+- Independent worker processes with a reusable runtime and CLI.
+- Worker registration, hashed bearer-token authentication, and queue subscriptions.
+- Heartbeats, health states, capacity tracking, draining, and deregistration.
+- Atomic, concurrent-safe job claiming with PostgreSQL `FOR UPDATE SKIP LOCKED`.
+- Fenced execution assignments with ownership and lease validation.
+- An explicit task registry and execution context for registered handlers.
+- Result and failure reporting with execution metadata.
+- Multi-process integration tests against a real API and real workers.
+- Stale-worker and expired-assignment maintenance without retry or reassignment.
+- Worker management and assignment inspection APIs.
+
+Retries, backoff, dead-letter queues, full lease recovery, and running-job cancellation remain Phase 4 work.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 
@@ -22,11 +25,11 @@ The Overview displays only live service health and real engine counts. It does n
 
 Relay uses PostgreSQL as its source of truth and Redis for disposable acceleration such as wake-up hints and caching. Core scheduling, claiming, execution, state transitions, and recovery belong to Relay, not either infrastructure dependency.
 
-The backend is organized as one modular Python package that will expose independent API, scheduler, worker, and supervisor processes in their respective phases. Workers will use outbound HTTP to communicate with the control plane.
+The backend is organized as one modular Python package. The Phase 3 API runs as a FastAPI service and workers run as independent `relay-worker` processes using outbound HTTP to communicate with the control plane. Scheduler and supervisor processes arrive in later phases.
 
 Execution is **at least once**. Applications must make handlers idempotent; Relay will use idempotent submission, execution attempts, leases, and fenced result writes to protect its own state.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete design, [docs/ENGINE.md](docs/ENGINE.md) for lifecycle and concurrency, [docs/DATA_MODEL.md](docs/DATA_MODEL.md) for the schema, [docs/API.md](docs/API.md) for endpoints, and [docs/ROADMAP.md](docs/ROADMAP.md) for delivery boundaries.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete design, [docs/ENGINE.md](docs/ENGINE.md) for job lifecycle, [docs/WORKERS.md](docs/WORKERS.md) for worker operations, [docs/DISTRIBUTED_ARCHITECTURE.md](docs/DISTRIBUTED_ARCHITECTURE.md) for coordination guarantees, [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md) for handler semantics, [docs/WORKER_PROTOCOL.md](docs/WORKER_PROTOCOL.md) for the internal protocol, [docs/DATA_MODEL.md](docs/DATA_MODEL.md) for the schema, [docs/API.md](docs/API.md) for endpoints, and [docs/ROADMAP.md](docs/ROADMAP.md) for delivery boundaries.
 
 ## Prerequisites
 
@@ -85,6 +88,24 @@ curl http://localhost:8000/api/v1/queues/<queue-id>/stats
 
 The full endpoint reference is in [docs/API.md](docs/API.md).
 
+## Run workers
+
+After creating at least one queue, start two independent worker processes:
+
+```sh
+cd backend
+uv run relay-worker --name worker-a --url http://localhost:8000 --queues email --concurrency 2 --examples
+```
+
+```sh
+cd backend
+uv run relay-worker --name worker-b --url http://localhost:8000 --queues email --concurrency 2 --examples
+```
+
+`--examples` loads the development task handlers. A worker without registered handlers claims jobs and reports `handler_not_found`; it never imports code named by a payload.
+
+Worker names must be unique. Registration returns a bearer token once; only its hash is stored. See [docs/WORKERS.md](docs/WORKERS.md) for statuses, timing settings, Docker commands, and limitations.
+
 ## Local development
 
 Backend:
@@ -104,7 +125,13 @@ Database-backed tests require `RELAY_TEST_DATABASE_URL` pointing at a disposable
 RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay uv run pytest
 ```
 
-On PowerShell, set it with `$env:RELAY_TEST_DATABASE_URL='...'` first. The suite truncates `jobs` and `queues` between tests, so never point it at data you want to keep.
+Multi-process worker tests additionally require `RELAY_DISTRIBUTED_TESTS=1`; they start a real uvicorn server and independent worker processes:
+
+```sh
+RELAY_DISTRIBUTED_TESTS=1 RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay uv run pytest
+```
+
+On PowerShell, set the variables with `$env:NAME='...'` first. The suite truncates jobs, queues, workers, subscriptions, and assignments between tests, so never point it at data you want to keep.
 
 Frontend:
 

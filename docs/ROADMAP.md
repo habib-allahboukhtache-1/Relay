@@ -4,6 +4,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 1 — Architecture & Foundation
 
+**Status:** implemented.
+
 **Outcome:** a runnable, testable foundation with honest service health and a durable design system.
 
 - Python 3.12 backend package using FastAPI, SQLAlchemy 2, Pydantic, Alembic, PostgreSQL, and Redis.
@@ -17,6 +19,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 **Excluded:** job submission, worker execution, scheduling, retries, queues, analytics, and SDKs.
 
 ## Phase 2 — Core Job Engine
+
+**Status:** implemented.
 
 **Outcome:** durable submission and an authoritative job lifecycle.
 

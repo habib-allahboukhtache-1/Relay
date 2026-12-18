@@ -2,7 +2,7 @@
 
 ## Status
 
-This document describes the target architecture and identifies which parts belong to Phase 1. Later-phase components are design commitments, not claims that functionality already exists.
+This document describes the target architecture and identifies which parts are implemented. Phase 1 established the foundation and Phase 2 implements the durable core job engine. Later-phase components are design commitments, not claims that functionality already exists. See [ENGINE.md](ENGINE.md), [DATA_MODEL.md](DATA_MODEL.md), and [API.md](API.md) for the implemented engine.
 
 ## System model
 
@@ -17,7 +17,7 @@ The backend begins as one modular Python package with independently runnable pro
 | `relay-worker` | Handler registration, execution, heartbeats, cooperative cancellation, and result reporting. |
 | `relay-supervisor` | Worker health, expired leases, retry recovery, and dead-letter handling. |
 
-Only `relay-api` is introduced in Phase 1. Separate entry points will be added with the relevant implementation rather than as empty placeholders.
+Only `relay-api` exists today. Separate entry points will be added with the relevant implementation rather than as empty placeholders.
 
 This modular-process approach keeps domain transactions coherent while allowing execution and API capacity to scale independently. It avoids premature network boundaries between scheduler, lease management, and persistence.
 
@@ -66,7 +66,7 @@ The worker receives an attempt ID, lease deadline, and fencing token with each c
 
 ### Scheduler
 
-Delayed jobs become eligible according to `available_at` evaluated using database time. Indexed, bounded batches and conditional transitions make multiple scheduler replicas safe.
+Delayed jobs become eligible according to `scheduled_at` evaluated using database time. Indexed, bounded batches and conditional transitions make multiple scheduler replicas safe.
 
 Phase 5 adds recurring schedules with unique materialization keys based on schedule identity and scheduled instant. Dependencies use explicit records and cycle validation. Scheduling is deadline-oriented, not hard real-time.
 
@@ -76,34 +76,26 @@ The supervisor resolves expired leases and stale workers. Recovery applies the s
 
 ## Job and attempt lifecycle
 
-A logical job has one current state and many execution attempts over its lifetime.
+A logical job has one current state and, from Phase 3 onward, many execution attempts over its lifetime. Phase 2 implements the durable job states and transition rules.
 
 | State | Meaning |
 | --- | --- |
-| `pending` | Waiting for a future eligibility time or unresolved dependencies. |
-| `ready` | Eligible for an atomic claim. |
-| `running` | Owned by a current attempt and lease. |
-| `retry_wait` | Waiting for a retry deadline after a failed or expired attempt. |
-| `succeeded` | Terminal success. |
-| `failed` | Terminal failure. |
-| `cancelled` | Terminal cancellation. |
+| `PENDING` | Accepted but not eligible. Used for jobs scheduled in the future. |
+| `QUEUED` | Eligible for a future atomic claim. |
+| `RUNNING` | Owned by an execution. No claim API exists yet. |
+| `COMPLETED` | Terminal success. |
+| `FAILED` | Terminal failure. |
+| `CANCELLED` | Terminal cancellation. |
 
 ```text
-create ----------------> ready
-   |
-   +------------------> pending ----------> ready
-                                               |
-ready -- atomic claim ----------------------> running
-                                               |
-                         +---------------------+---------------------+
-                         |                     |                     |
-                         v                     v                     v
-                     succeeded             retry_wait              failed
-                                               |                     |
-                                               +---- due --> ready    +--> optional DLQ record
+create --> PENDING --> QUEUED --> RUNNING --> COMPLETED
+              |           |           |
+              |           |           +------> FAILED
+              |           +------------------> CANCELLED
+              +------------------------------> CANCELLED
 ```
 
-Every nonterminal state can be cancelled. Cancelling an active attempt first records a cancellation request; cooperative cancellation and lease resolution are distinct operations.
+Immediate submissions move `PENDING -> QUEUED` in the same transaction. Future-scheduled jobs remain `PENDING` until Phase 5 adds activation. `RUNNING -> CANCELLED` is intentionally deferred until workers can cooperate with cancellation. A retry state will be added in Phase 4 rather than simulated now.
 
 Terminal jobs are immutable. Manual retries and DLQ replays create linked jobs, preserving the original history and avoiding ambiguous idempotency reuse.
 

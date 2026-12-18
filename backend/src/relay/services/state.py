@@ -8,8 +8,8 @@ from relay.services.errors import InvalidJobTransitionError
 
 ALLOWED_TRANSITIONS: Mapping[JobStatus, frozenset[JobStatus]] = MappingProxyType(
     {
-        JobStatus.PENDING: frozenset({JobStatus.QUEUED, JobStatus.CANCELLED}),
-        JobStatus.QUEUED: frozenset({JobStatus.RUNNING, JobStatus.CANCELLED}),
+        JobStatus.PENDING: frozenset({JobStatus.QUEUED, JobStatus.FAILED, JobStatus.CANCELLED}),
+        JobStatus.QUEUED: frozenset({JobStatus.RUNNING, JobStatus.PENDING, JobStatus.CANCELLED}),
         JobStatus.RUNNING: frozenset(
             {
                 JobStatus.COMPLETED,

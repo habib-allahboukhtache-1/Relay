@@ -18,6 +18,7 @@ from relay.services.failures import (
     execution_timeout_failure,
     worker_lost_failure,
 )
+from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
 
 
@@ -200,4 +201,6 @@ class RecoveryService:
             worker.active_jobs = max(0, worker.active_jobs - 1)
             worker.last_activity_at = now
 
+        if job is not None:
+            await handle_job_terminal(self.session, job, now=now)
         await self.session.commit()

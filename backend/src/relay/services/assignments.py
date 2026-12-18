@@ -29,6 +29,7 @@ from relay.services.errors import (
     WorkerNotEligibleError,
 )
 from relay.services.failures import FailureCategory, FailureRecord
+from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
 from relay.services.state import apply_transition
 from relay.services.worker_state import apply_worker_status
@@ -135,6 +136,7 @@ class AssignmentService:
         assignment.result = data.result
         assignment.execution_metadata = data.execution_metadata
 
+        await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
         await self.session.refresh(assignment)
@@ -173,6 +175,7 @@ class AssignmentService:
         assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.execution_metadata = data.execution_metadata
 
+        await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
         await self.session.refresh(assignment)
@@ -196,6 +199,7 @@ class AssignmentService:
         assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.execution_metadata = data.execution_metadata
 
+        await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
         await self.session.refresh(assignment)

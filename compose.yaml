@@ -56,6 +56,8 @@ services:
       - RELAY_REDIS_URL=redis://:${REDIS_PASSWORD:-relay_redis_secret}@redis:6379/0
       - RELAY_ENV=development
       - RELAY_PORT=8000
+      - RELAY_REQUIRE_API_AUTH=${RELAY_REQUIRE_API_AUTH:-false}
+      - RELAY_RATE_LIMIT_ENABLED=${RELAY_RATE_LIMIT_ENABLED:-true}
     ports:
       - "8000:8000"
     command: ["uvicorn", "relay.main:app", "--host", "0.0.0.0", "--port", "8000"]

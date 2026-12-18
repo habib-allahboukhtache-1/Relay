@@ -2,22 +2,19 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 5: Advanced Scheduling & Workflows.** SDKs, analytics, and the full dashboard are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 6: Developer SDKs & API.** Analytics, the full dashboard, and production hardening are not implemented yet.
 
-## Phase 5 scope
+## Phase 6 scope
 
-- Delayed-job activation with priority-preserving dispatch.
-- Interval and cron schedules with IANA timezones.
-- DST-safe occurrence calculation with documented gap and ambiguity policy.
-- Misfire policies: `SKIP`, `RUN_ONCE`, and bounded `CATCH_UP`.
-- Persistent schedule history and unique occurrence protection.
-- PostgreSQL-backed scheduler services safe across multiple instances.
-- Job dependencies with `ALL_SUCCESS`, `ALL_COMPLETED`, and `ANY_SUCCESS`.
-- Cycle detection, dependency graphs, and automatic dependent activation or failure.
-- Versioned workflow definitions with validation.
-- Workflow executions, step executions, parallel branches, conditional steps, and output passing.
-- Workflow failure strategies, pause/resume/cancel, and restart reconciliation.
-- Read-only React Flow workflow visualization backed by real API state.
+- Scoped API keys with hashed storage, revocation, rotation, expiry, and last-used tracking.
+- Centralized scope enforcement for the public API.
+- Separate external API-key and internal worker authentication.
+- Python SDK (`relay-python/`) with sync and async facades, typed models, pagination, and error mapping.
+- TypeScript SDK (`relay-js/`) with typed resources, pagination generators, and error mapping.
+- Persistent webhook subscriptions, signed asynchronous delivery, retries, and delivery history.
+- Redis-backed rate limiting with `Retry-After` and rate-limit headers.
+- Expanded OpenAPI metadata and developer documentation.
+- API, SDK, webhook, authentication, and live integration tests.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

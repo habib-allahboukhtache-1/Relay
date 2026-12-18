@@ -8,7 +8,7 @@
 - Request and response bodies are JSON unless stated otherwise.
 - All timestamps are ISO 8601 UTC values.
 - Every response includes `X-Request-ID`. A caller-supplied ID is retained only if it is at most 128 characters of `[A-Za-z0-9._-]`.
-- Phase 2 has no authentication. Do not expose this API outside a trusted environment until Phase 10 security work is implemented.
+- Public routes accept `X-API-Key: rk_...` or `Authorization: Bearer rk_...` when API authentication is enabled. Worker routes use separate bearer tokens under `/internal/v1`. See [AUTHENTICATION.md](AUTHENTICATION.md) and [API_PERMISSIONS.md](API_PERMISSIONS.md).
 
 ## Errors
 

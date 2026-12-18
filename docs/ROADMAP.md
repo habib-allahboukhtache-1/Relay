@@ -73,6 +73,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 6 — Developer SDKs & API
 
+**Status:** implemented.
+
 **Outcome:** stable, ergonomic developer access.
 
 - Versioned public API contracts and generated documentation.

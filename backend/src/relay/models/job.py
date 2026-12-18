@@ -19,6 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from relay.db.base import Base, TimestampMixin
 from relay.domain.retry import DEFAULT_RETRY_POLICY
+from relay.models.dependency import DependencyCondition, DependencyState
 from relay.models.job_status import JobStatus
 
 if TYPE_CHECKING:
@@ -52,6 +53,12 @@ class Job(TimestampMixin, Base):
             "ix_jobs_retry_due",
             "next_retry_at",
             postgresql_where=text("status = 'RETRY_WAIT'"),
+        ),
+        Index(
+            "ix_jobs_activation_due",
+            "scheduled_at",
+            "dependency_state",
+            postgresql_where=text("status = 'PENDING'"),
         ),
     )
 
@@ -105,6 +112,30 @@ class Job(TimestampMixin, Base):
     request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     replayed_from_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True
+    )
+    dependency_condition: Mapped[DependencyCondition] = mapped_column(
+        Enum(
+            DependencyCondition,
+            name="dependency_condition",
+            native_enum=False,
+            length=20,
+            create_constraint=True,
+        ),
+        nullable=False,
+        default=DependencyCondition.ALL_SUCCESS,
+        server_default=text("'ALL_SUCCESS'"),
+    )
+    dependency_state: Mapped[DependencyState] = mapped_column(
+        Enum(
+            DependencyState,
+            name="dependency_state",
+            native_enum=False,
+            length=20,
+            create_constraint=True,
+        ),
+        nullable=False,
+        default=DependencyState.NONE,
+        server_default=text("'NONE'"),
     )
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

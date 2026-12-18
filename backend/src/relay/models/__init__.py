@@ -1,20 +1,54 @@
 from relay.models.assignment import JobAssignment
 from relay.models.assignment_status import AssignmentStatus
 from relay.models.dead_letter import DeadLetterEntry
+from relay.models.dependency import DependencyCondition, DependencyState, JobDependency
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
+from relay.models.schedule import (
+    MisfirePolicy,
+    Schedule,
+    ScheduleExecution,
+    ScheduleExecutionStatus,
+    ScheduleKind,
+)
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
+from relay.models.workflow import (
+    FailureStrategy,
+    StepExecutionStatus,
+    Workflow,
+    WorkflowExecution,
+    WorkflowExecutionStatus,
+    WorkflowStatus,
+    WorkflowStepExecution,
+    WorkflowVersion,
+)
 
 __all__ = [
     "AssignmentStatus",
     "DeadLetterEntry",
+    "DependencyCondition",
+    "DependencyState",
+    "FailureStrategy",
     "Job",
     "JobAssignment",
+    "JobDependency",
     "JobStatus",
+    "MisfirePolicy",
     "Queue",
+    "Schedule",
+    "ScheduleExecution",
+    "ScheduleExecutionStatus",
+    "ScheduleKind",
+    "StepExecutionStatus",
     "Worker",
     "WorkerStatus",
+    "Workflow",
+    "WorkflowExecution",
+    "WorkflowExecutionStatus",
+    "WorkflowStatus",
+    "WorkflowStepExecution",
+    "WorkflowVersion",
     "worker_queue_subscriptions",
 ]

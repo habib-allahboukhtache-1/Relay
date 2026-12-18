@@ -5,13 +5,15 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 from relay.core.config import settings
+from relay.db.base import Base
+from relay.models import Job, Queue  # noqa: F401 - register tables on metadata
 
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def get_url() -> str:

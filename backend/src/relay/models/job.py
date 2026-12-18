@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -17,6 +18,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from relay.db.base import Base, TimestampMixin
+from relay.domain.retry import DEFAULT_RETRY_POLICY
 from relay.models.job_status import JobStatus
 
 if TYPE_CHECKING:
@@ -25,13 +27,7 @@ if TYPE_CHECKING:
 
 
 class Job(TimestampMixin, Base):
-    """Durable unit of work.
-
-    Columns reserved for later phases:
-    - ``scheduled_at``: future delayed activation (Phase 5).
-    - ``result`` / ``error`` / ``failure_reason``: worker-reported outcome (Phase 3+).
-    - ``duration_ms``: derived execution duration once an attempt completes.
-    """
+    """Durable unit of work."""
 
     __tablename__ = "jobs"
     __table_args__ = (
@@ -41,6 +37,7 @@ class Job(TimestampMixin, Base):
             name="timeout_seconds_range",
         ),
         CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_ms_non_negative"),
+        CheckConstraint("attempt_count >= 0", name="attempt_count_non_negative"),
         Index(
             "ix_jobs_dispatch_order",
             "queue_id",
@@ -51,6 +48,11 @@ class Job(TimestampMixin, Base):
         ),
         Index("ix_jobs_status_created_at", "status", "created_at"),
         Index("ix_jobs_priority_created_at", text("priority DESC"), "created_at", "id"),
+        Index(
+            "ix_jobs_retry_due",
+            "next_retry_at",
+            postgresql_where=text("status = 'RETRY_WAIT'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -86,6 +88,24 @@ class Job(TimestampMixin, Base):
     )
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     timeout_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retry_policy: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: DEFAULT_RETRY_POLICY.model_dump(mode="json"),
+        server_default=text(f"'{json.dumps(DEFAULT_RETRY_POLICY.model_dump(mode='json'))}'::jsonb"),
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    replayed_from_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jobs.id", ondelete="SET NULL"), nullable=True
+    )
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

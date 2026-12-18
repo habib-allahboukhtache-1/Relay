@@ -6,6 +6,8 @@ class AssignmentStatus(StrEnum):
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     EXPIRED = "EXPIRED"
+    TIMED_OUT = "TIMED_OUT"
+    CANCELLED = "CANCELLED"
 
     @property
     def is_terminal(self) -> bool:

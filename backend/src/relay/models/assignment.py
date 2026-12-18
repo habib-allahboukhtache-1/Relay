@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    String,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -28,6 +29,7 @@ class JobAssignment(TimestampMixin, Base):
     __tablename__ = "job_assignments"
     __table_args__ = (
         CheckConstraint("attempt_number >= 1", name="attempt_number_positive"),
+        CheckConstraint("duration_ms IS NULL OR duration_ms >= 0", name="duration_ms_non_negative"),
         Index(
             "uq_job_assignments_active_job",
             "job_id",
@@ -35,9 +37,15 @@ class JobAssignment(TimestampMixin, Base):
             postgresql_where=text("status = 'ACTIVE'"),
         ),
         Index("ix_job_assignments_worker_status", "worker_id", "status"),
+        Index("ix_job_assignments_job_claimed", "job_id", "claimed_at"),
         Index(
             "ix_job_assignments_active_lease",
             "lease_expires_at",
+            postgresql_where=text("status = 'ACTIVE'"),
+        ),
+        Index(
+            "ix_job_assignments_active_deadline",
+            "deadline_at",
             postgresql_where=text("status = 'ACTIVE'"),
         ),
     )
@@ -72,7 +80,11 @@ class JobAssignment(TimestampMixin, Base):
     )
     claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     lease_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     execution_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     result: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     error: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

@@ -1,0 +1,245 @@
+# Relay API
+
+## Conventions
+
+- Public base path: `/api/v1`.
+- Operational endpoints: `/health/live`, `/health/ready`.
+- Interactive schema: `/docs`; OpenAPI document: `/openapi.json`.
+- Request and response bodies are JSON unless stated otherwise.
+- All timestamps are ISO 8601 UTC values.
+- Every response includes `X-Request-ID`. A caller-supplied ID is retained only if it is at most 128 characters of `[A-Za-z0-9._-]`.
+- Phase 2 has no authentication. Do not expose this API outside a trusted environment until Phase 10 security work is implemented.
+
+## Errors
+
+Errors use `application/problem+json`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Job 6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11 was not found.",
+  "instance": "/api/v1/jobs/6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11",
+  "code": "not_found",
+  "request_id": "2d80b0e4-2c04-4d8d-8f03-0a4f6b6f4b6e"
+}
+```
+
+Validation failures add an `errors` array:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "detail": "The request did not match the expected schema.",
+  "instance": "/api/v1/jobs",
+  "code": "request_validation_failed",
+  "request_id": "8aa6c4bd-6e8c-41d3-a86b-17efb9b1b4c2",
+  "errors": [
+    {
+      "location": ["body", "priority"],
+      "message": "Input should be less than or equal to 100",
+      "type": "less_than_equal"
+    }
+  ]
+}
+```
+
+Stable domain codes include `not_found`, `queue_name_conflict`, `queue_inactive`, `invalid_job_transition`, and `running_job_not_cancellable`.
+
+## Pagination
+
+List endpoints accept:
+
+- `limit`: 1–100, default 20.
+- `offset`: 0 or greater, default 0.
+
+They return:
+
+```json
+{
+  "items": [],
+  "total": 0,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+Offset pagination is deterministic for a fixed ordering but is not a snapshot across concurrent writes.
+
+## Queues
+
+### Create a queue
+
+`POST /api/v1/queues` → `201`
+
+```json
+{
+  "name": "email",
+  "description": "Outbound email delivery",
+  "default_priority": 10
+}
+```
+
+`name` must be a lowercase slug, unique within the deployment. Duplicate names return `409 queue_name_conflict`.
+
+Response:
+
+```json
+{
+  "id": "6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11",
+  "name": "email",
+  "description": "Outbound email delivery",
+  "is_active": true,
+  "default_priority": 10,
+  "created_at": "2026-12-18T00:00:00Z",
+  "updated_at": "2026-12-18T00:00:00Z"
+}
+```
+
+### List queues
+
+`GET /api/v1/queues?limit=20&offset=0` → `200`
+
+Ordered by name ascending. Returns a `QueuePage`.
+
+### Get a queue
+
+`GET /api/v1/queues/{queue_id}` → `200` or `404`.
+
+### Update a queue
+
+`PATCH /api/v1/queues/{queue_id}` → `200`
+
+Accepts any subset of `name`, `description`, `default_priority`. `description: null` clears the description. `name` and `default_priority` cannot be explicitly null.
+
+### Activate or deactivate
+
+- `POST /api/v1/queues/{queue_id}/activate` → `200`
+- `POST /api/v1/queues/{queue_id}/deactivate` → `200`
+
+Inactive queues reject new job submissions with `409 queue_inactive`.
+
+### Queue statistics
+
+`GET /api/v1/queues/{queue_id}/stats` → `200`
+
+```json
+{
+  "queue_id": "6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11",
+  "name": "email",
+  "is_active": true,
+  "total_jobs": 3,
+  "counts": {
+    "PENDING": 0,
+    "QUEUED": 2,
+    "RUNNING": 0,
+    "COMPLETED": 1,
+    "FAILED": 0,
+    "CANCELLED": 0
+  }
+}
+```
+
+Every status is present, including zero counts.
+
+### List jobs in a queue
+
+`GET /api/v1/queues/{queue_id}/jobs` → `200`
+
+Supports `status`, `priority`, `q`, `order_by`, `limit`, and `offset`. Default order is dispatch order (`priority`).
+
+## Jobs
+
+### Submit a job
+
+`POST /api/v1/jobs` → `201`
+
+```json
+{
+  "name": "Send receipt",
+  "task_type": "email.send",
+  "queue_id": "6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11",
+  "payload": {"to": "person@example.com"},
+  "metadata": {"source": "checkout"},
+  "priority": 40,
+  "scheduled_at": null,
+  "timeout_seconds": 30,
+  "external_reference_id": "order-123"
+}
+```
+
+Rules:
+
+- `name`: 1–255 characters.
+- `task_type`: 1–128 characters matching `[A-Za-z0-9][A-Za-z0-9._-]*`.
+- `queue_id`: must reference an active queue.
+- `payload`: any JSON value, default `{}`, at most 256 KiB encoded.
+- `metadata`: optional JSON object.
+- `priority`: optional `0..100`; falls back to the queue default.
+- `scheduled_at`: optional timezone-aware timestamp. Future values remain `PENDING`; past values queue immediately.
+- `timeout_seconds`: optional `1..86400`.
+- `external_reference_id`: optional, at most 255 characters.
+
+Response fields:
+
+```json
+{
+  "id": "b3a6c5e0-3d84-4d2e-9a5c-5f7f1c8b2d40",
+  "name": "Send receipt",
+  "task_type": "email.send",
+  "queue_id": "6f1d7c2e-62f7-4d8b-8f0b-2f8f4e7a2b11",
+  "external_reference_id": "order-123",
+  "payload": {"to": "person@example.com"},
+  "metadata": {"source": "checkout"},
+  "priority": 40,
+  "status": "QUEUED",
+  "scheduled_at": null,
+  "timeout_seconds": 30,
+  "created_at": "2026-12-18T00:00:00Z",
+  "updated_at": "2026-12-18T00:00:00Z",
+  "started_at": null,
+  "completed_at": null,
+  "cancelled_at": null,
+  "duration_ms": null,
+  "result": null,
+  "error": null,
+  "failure_reason": null
+}
+```
+
+### List and filter jobs
+
+`GET /api/v1/jobs` → `200`
+
+| Parameter | Meaning |
+| --- | --- |
+| `status` | One lifecycle state. |
+| `queue_id` | Jobs in a queue. |
+| `priority` | Exact priority. |
+| `q` | Case-insensitive search over name, task type, and external reference. |
+| `order_by` | `created_desc` (default) or `priority`. |
+| `limit`, `offset` | Pagination. |
+
+Dispatch ordering is `priority DESC, created_at ASC, id ASC`. Search wildcards in `q` are escaped.
+
+### Get a job
+
+`GET /api/v1/jobs/{job_id}` → `200` or `404`.
+
+### Cancel a job
+
+`POST /api/v1/jobs/{job_id}/cancel` → `200`
+
+Allowed from `PENDING` or `QUEUED`. Returns the updated job with `cancelled_at`.
+
+- `RUNNING` returns `409 running_job_not_cancellable`.
+- Terminal states return `409 invalid_job_transition`.
+- Unknown IDs return `404`.
+
+## Health
+
+- `GET /health/live` → `200` while the process serves requests.
+- `GET /health/ready` → `200` when PostgreSQL and Redis respond; `503` with per-dependency details otherwise.

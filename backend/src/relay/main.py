@@ -5,9 +5,15 @@ from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from relay.api.errors import problem_exception_handler
+from relay.api.errors import (
+    http_exception_handler,
+    unhandled_exception_handler,
+    validation_exception_handler,
+)
 from relay.api.routes import health
 from relay.core.config import settings
 from relay.core.logging import configure_logging
@@ -44,11 +50,25 @@ app.add_middleware(
 )
 
 
+MAX_REQUEST_ID_LENGTH = 128
+
+
+def _request_id(request: Request) -> str:
+    candidate = request.headers.get("X-Request-ID", "")
+    if (
+        candidate
+        and len(candidate) <= MAX_REQUEST_ID_LENGTH
+        and all(char.isalnum() or char in "-_." for char in candidate)
+    ):
+        return candidate
+    return str(uuid.uuid4())
+
+
 @app.middleware("http")
 async def request_logging_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    request_id = _request_id(request)
     request.state.request_id = request_id
     start_time = time.perf_counter()
 
@@ -68,6 +88,8 @@ async def request_logging_middleware(
     return response
 
 
-app.add_exception_handler(Exception, problem_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
 
 app.include_router(health.router)

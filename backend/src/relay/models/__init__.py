@@ -1,3 +1,4 @@
+from relay.models.api_key import ApiKey
 from relay.models.assignment import JobAssignment
 from relay.models.assignment_status import AssignmentStatus
 from relay.models.dead_letter import DeadLetterEntry
@@ -12,6 +13,7 @@ from relay.models.schedule import (
     ScheduleExecutionStatus,
     ScheduleKind,
 )
+from relay.models.webhook import WebhookDelivery, WebhookDeliveryStatus, WebhookEndpoint
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
 from relay.models.workflow import (
@@ -26,6 +28,7 @@ from relay.models.workflow import (
 )
 
 __all__ = [
+    "ApiKey",
     "AssignmentStatus",
     "DeadLetterEntry",
     "DependencyCondition",
@@ -42,6 +45,9 @@ __all__ = [
     "ScheduleExecutionStatus",
     "ScheduleKind",
     "StepExecutionStatus",
+    "WebhookDelivery",
+    "WebhookDeliveryStatus",
+    "WebhookEndpoint",
     "Worker",
     "WorkerStatus",
     "Workflow",

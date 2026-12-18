@@ -32,6 +32,7 @@ from relay.services.failures import FailureCategory, FailureRecord
 from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
 from relay.services.state import apply_transition
+from relay.services.webhooks import emit_webhook
 from relay.services.worker_state import apply_worker_status
 
 
@@ -136,6 +137,17 @@ class AssignmentService:
         assignment.result = data.result
         assignment.execution_metadata = data.execution_metadata
 
+        await emit_webhook(
+            self.session,
+            "job.completed",
+            {
+                "job_id": str(job.id),
+                "assignment_id": str(assignment.id),
+                "worker_id": str(worker.id),
+                "attempt_number": assignment.attempt_number,
+                "duration_ms": assignment.duration_ms,
+            },
+        )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
@@ -175,6 +187,34 @@ class AssignmentService:
         assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.execution_metadata = data.execution_metadata
 
+        event_type = (
+            "job.retry_scheduled"
+            if job.status is JobStatus.RETRY_WAIT
+            else "job.cancelled"
+            if job.status is JobStatus.CANCELLED
+            else "job.failed"
+        )
+        await emit_webhook(
+            self.session,
+            event_type,
+            {
+                "job_id": str(job.id),
+                "assignment_id": str(assignment.id),
+                "worker_id": str(worker.id),
+                "attempt_number": assignment.attempt_number,
+                "status": job.status.value,
+                "failure_reason": job.failure_reason,
+            },
+        )
+        if job.status is JobStatus.FAILED:
+            await emit_webhook(
+                self.session,
+                "job.dead_lettered",
+                {
+                    "job_id": str(job.id),
+                    "failure_reason": job.failure_reason,
+                },
+            )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
@@ -199,6 +239,16 @@ class AssignmentService:
         assignment.duration_ms = _duration_ms(assignment.claimed_at, now)
         assignment.execution_metadata = data.execution_metadata
 
+        await emit_webhook(
+            self.session,
+            "job.cancelled",
+            {
+                "job_id": str(job.id),
+                "assignment_id": str(assignment.id),
+                "worker_id": str(worker.id),
+                "attempt_number": assignment.attempt_number,
+            },
+        )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()

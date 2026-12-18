@@ -5,12 +5,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 
 import structlog
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from relay import __version__
+from relay.api.api_auth import api_guard
 from relay.api.errors import (
     domain_exception_handler,
     http_exception_handler,
@@ -18,6 +19,7 @@ from relay.api.errors import (
     validation_exception_handler,
 )
 from relay.api.routes import (
+    api_keys,
     dead_letters,
     dependencies,
     health,
@@ -27,6 +29,7 @@ from relay.api.routes import (
     queues,
     reliability,
     schedules,
+    webhooks,
     workers,
     workflows,
 )
@@ -57,9 +60,35 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="Relay Control Plane API",
     version=__version__,
+    description=(
+        "Distributed task processing control plane. Public resources use "
+        "`/api/v1`; the worker protocol uses `/internal/v1` with worker bearer "
+        "credentials. Provide an API key through `X-API-Key` or "
+        "`Authorization: Bearer rk_...` when API authentication is enabled."
+    ),
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
+    openapi_tags=[
+        {"name": "jobs", "description": "Submission, listing, cancellation, attempts."},
+        {"name": "queues", "description": "Queue configuration and statistics."},
+        {"name": "workers", "description": "Worker management and assignment inspection."},
+        {"name": "schedules", "description": "Recurring interval and cron schedules."},
+        {"name": "dependencies", "description": "Job dependency edges and graphs."},
+        {"name": "workflows", "description": "Versioned workflow definitions and executions."},
+        {"name": "dead-letters", "description": "Permanent failure inspection and replay."},
+        {"name": "reliability", "description": "Recovery inspection and retry listings."},
+        {"name": "api-keys", "description": "Developer API key lifecycle."},
+        {"name": "webhooks", "description": "Event subscription and delivery history."},
+        {
+            "name": "internal-workers",
+            "description": "Worker registration, heartbeat, drain, and shutdown.",
+        },
+        {
+            "name": "internal-jobs",
+            "description": "Worker claiming and fenced execution reports.",
+        },
+    ],
 )
 
 app.add_middleware(
@@ -115,13 +144,15 @@ app.add_exception_handler(DomainError, domain_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 app.include_router(health.router)
-app.include_router(jobs.router)
-app.include_router(queues.router)
-app.include_router(workers.router)
-app.include_router(reliability.router)
-app.include_router(dead_letters.router)
-app.include_router(schedules.router)
-app.include_router(dependencies.router)
-app.include_router(workflows.router)
+app.include_router(jobs.router, dependencies=[Depends(api_guard)])
+app.include_router(queues.router, dependencies=[Depends(api_guard)])
+app.include_router(workers.router, dependencies=[Depends(api_guard)])
+app.include_router(reliability.router, dependencies=[Depends(api_guard)])
+app.include_router(dead_letters.router, dependencies=[Depends(api_guard)])
+app.include_router(schedules.router, dependencies=[Depends(api_guard)])
+app.include_router(dependencies.router, dependencies=[Depends(api_guard)])
+app.include_router(workflows.router, dependencies=[Depends(api_guard)])
+app.include_router(api_keys.router, dependencies=[Depends(api_guard)])
+app.include_router(webhooks.router, dependencies=[Depends(api_guard)])
 app.include_router(internal_workers.router)
 app.include_router(internal_jobs.router)

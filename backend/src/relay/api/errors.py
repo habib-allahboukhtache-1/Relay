@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from relay.services.errors import DomainError
+from relay.services.errors import DomainError, RateLimitExceededError
 
 _TITLES = {
     400: "Bad Request",
@@ -34,6 +34,7 @@ def _problem(
     detail: str,
     code: str,
     errors: list[dict[str, Any]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "type": "about:blank",
@@ -46,12 +47,14 @@ def _problem(
     }
     if errors is not None:
         body["errors"] = errors
-    headers = {"WWW-Authenticate": "Bearer"} if status == 401 else None
+    response_headers = dict(headers or {})
+    if status == 401:
+        response_headers.setdefault("WWW-Authenticate", "Bearer")
     return JSONResponse(
         status_code=status,
         content=body,
         media_type="application/problem+json",
-        headers=headers,
+        headers=response_headers or None,
     )
 
 
@@ -90,11 +93,15 @@ async def validation_exception_handler(request: Request, exc: Exception) -> JSON
 async def domain_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, DomainError):
         raise exc
+    headers = None
+    if isinstance(exc, RateLimitExceededError):
+        headers = {"Retry-After": str(exc.retry_after)}
     return _problem(
         request,
         status=exc.status_code,
         detail=exc.message,
         code=exc.code,
+        headers=headers,
     )
 
 

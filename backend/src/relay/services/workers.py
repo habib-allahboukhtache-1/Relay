@@ -28,6 +28,7 @@ from relay.services.errors import (
     WorkerNameConflictError,
     WorkerOfflineError,
 )
+from relay.services.webhooks import emit_webhook
 from relay.services.worker_state import apply_worker_status
 
 
@@ -124,6 +125,16 @@ class WorkerService:
         )
 
         try:
+            await emit_webhook(
+                self.session,
+                "worker.online",
+                {
+                    "worker_id": str(worker.id),
+                    "worker_name": worker.name,
+                    "max_concurrency": worker.max_concurrency,
+                    "supported_queues": data.supported_queues,
+                },
+            )
             await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()
@@ -250,6 +261,11 @@ class WorkerService:
             apply_worker_status(worker, WorkerStatus.OFFLINE, at=now)
         worker.draining_requested = False
         worker.deregistered_at = now
+        await emit_webhook(
+            self.session,
+            "worker.offline",
+            {"worker_id": str(worker.id), "worker_name": worker.name},
+        )
         await self.session.commit()
         await self.session.refresh(worker)
         return worker
@@ -327,6 +343,11 @@ class WorkerService:
             if worker.last_heartbeat_at < offline_cutoff:
                 apply_worker_status(worker, WorkerStatus.OFFLINE, at=now)
                 worker.deregistered_at = now
+                await emit_webhook(
+                    self.session,
+                    "worker.offline",
+                    {"worker_id": str(worker.id), "worker_name": worker.name},
+                )
                 offline += 1
         await self.session.commit()
 

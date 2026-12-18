@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     assignment_lease_seconds: int = Field(default=60, ge=2, le=3600)
     worker_reaper_interval_seconds: int = Field(default=15, ge=1, le=300)
     schedule_misfire_grace_seconds: int = Field(default=60, ge=0, le=3600)
+    require_api_auth: bool = True
+    rate_limit_enabled: bool = True
+    api_rate_limit_per_minute: int = Field(default=600, ge=1, le=100_000)
+    webhook_allow_private_networks: bool = False
+    webhook_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
 
     @model_validator(mode="after")
     def worker_timings_are_ordered(self) -> "Settings":

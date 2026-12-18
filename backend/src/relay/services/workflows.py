@@ -36,6 +36,7 @@ from relay.services.clock import database_now
 from relay.services.errors import ConflictError, NotFoundError
 from relay.services.jobs import build_job
 from relay.services.state import apply_transition
+from relay.services.webhooks import emit_webhook
 from relay.services.workflow_state import (
     can_transition_workflow,
 )
@@ -220,6 +221,15 @@ class WorkflowService:
         workflow.status = WorkflowStatus.RUNNING
         await self.session.flush()
         await WorkflowOrchestrator(self.session).schedule_ready(execution, definition, now)
+        await emit_webhook(
+            self.session,
+            "workflow.started",
+            {
+                "workflow_id": str(workflow.id),
+                "execution_id": str(execution.id),
+                "version": version.version,
+            },
+        )
         await self.session.commit()
         await self.session.refresh(execution)
         return execution
@@ -290,6 +300,14 @@ class WorkflowService:
                 step.completed_at = now
             elif step.job_id is not None and step.status not in _TERMINAL_STEP:
                 job_ids.append(step.job_id)
+        await emit_webhook(
+            self.session,
+            "workflow.cancelled",
+            {
+                "workflow_id": str(workflow_id),
+                "execution_id": str(execution.id),
+            },
+        )
         await self.session.commit()
 
         # Job cancellation is a separate, cooperative concern. It is best-effort
@@ -627,6 +645,8 @@ class WorkflowOrchestrator:
             step.status = StepExecutionStatus.SCHEDULED
 
     async def _finalize(self, execution: WorkflowExecution, now: datetime) -> None:
+        if execution.status.is_terminal:
+            return
         steps = list(
             (
                 await self.session.scalars(
@@ -641,8 +661,7 @@ class WorkflowOrchestrator:
         failed = [
             step
             for step in steps
-            if step.status is StepExecutionStatus.FAILED
-            and (not step.optional or execution.failure_strategy is FailureStrategy.FAIL_FAST)
+            if step.status is StepExecutionStatus.FAILED and not step.optional
         ]
         execution.status = (
             WorkflowExecutionStatus.FAILED if failed else WorkflowExecutionStatus.COMPLETED
@@ -660,6 +679,16 @@ class WorkflowOrchestrator:
             target = WorkflowStatus.FAILED if failed else WorkflowStatus.COMPLETED
             if can_transition_workflow(workflow.status, target):
                 workflow.status = target
+        await emit_webhook(
+            self.session,
+            "workflow.failed" if failed else "workflow.completed",
+            {
+                "workflow_id": str(execution.workflow_id),
+                "execution_id": str(execution.id),
+                "status": execution.status.value,
+                "failed_steps": [step.step_id for step in failed],
+            },
+        )
 
     def _evaluate_condition(
         self, condition: WorkflowCondition, steps: dict[str, WorkflowStepExecution]

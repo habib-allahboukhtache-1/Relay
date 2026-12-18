@@ -22,6 +22,7 @@ from relay.services.errors import (
     QueueInactiveError,
 )
 from relay.services.state import apply_transition
+from relay.services.webhooks import emit_webhook
 
 _ACTIVE_RETRYABLE_STATES = {JobStatus.PENDING, JobStatus.QUEUED, JobStatus.RETRY_WAIT}
 
@@ -113,6 +114,16 @@ class JobService:
             if data.scheduled_at is None or data.scheduled_at <= now:
                 apply_transition(job, JobStatus.QUEUED, at=now)
 
+            await emit_webhook(
+                self.session,
+                "job.created",
+                {
+                    "job_id": str(job.id),
+                    "queue_id": str(job.queue_id),
+                    "task_type": job.task_type,
+                    "status": job.status.value,
+                },
+            )
             await self.session.commit()
         except IntegrityError:
             await self.session.rollback()
@@ -187,6 +198,11 @@ class JobService:
 
         apply_transition(job, JobStatus.CANCELLED, at=now)
         job.next_retry_at = None
+        await emit_webhook(
+            self.session,
+            "job.cancelled",
+            {"job_id": str(job.id), "status": job.status.value},
+        )
         await self.session.commit()
         await self.session.refresh(job)
         return job

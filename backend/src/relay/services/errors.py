@@ -154,3 +154,52 @@ class DependencyCycleError(DomainError):
 
 class ScheduleNameConflictError(ConflictError):
     code = "schedule_name_conflict"
+
+
+class ApiKeyAuthenticationError(UnauthorizedError):
+    code = "invalid_api_key"
+
+
+class ApiKeyExpiredError(UnauthorizedError):
+    code = "api_key_expired"
+
+    def __init__(self, message: str = "The API key has expired.") -> None:
+        super().__init__(message)
+
+
+class ApiKeyRevokedError(UnauthorizedError):
+    code = "api_key_revoked"
+
+    def __init__(self, message: str = "The API key has been revoked.") -> None:
+        super().__init__(message)
+
+
+class InsufficientScopeError(DomainError):
+    status_code = 403
+    code = "insufficient_scope"
+
+    def __init__(self, required_scope: str) -> None:
+        super().__init__(f"This credential lacks the '{required_scope}' scope.")
+        self.required_scope = required_scope
+
+
+class RateLimitExceededError(DomainError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("API rate limit exceeded.")
+        self.retry_after = retry_after
+
+
+class WebhookNotFoundError(NotFoundError):
+    code = "webhook_not_found"
+
+
+class WebhookDeliveryNotFoundError(NotFoundError):
+    code = "webhook_delivery_not_found"
+
+
+class InvalidWebhookDestinationError(DomainError):
+    status_code = 422
+    code = "invalid_webhook_destination"

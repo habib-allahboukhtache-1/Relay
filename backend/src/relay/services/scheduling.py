@@ -35,6 +35,7 @@ from relay.services.errors import (
 )
 from relay.services.jobs import build_job
 from relay.services.state import apply_transition
+from relay.services.webhooks import emit_webhook
 
 logger = structlog.get_logger()
 
@@ -466,6 +467,17 @@ class ScheduleRunner:
                 misfired=misfired,
                 missed_count=missed_count,
             )
+        )
+        await emit_webhook(
+            self.session,
+            "schedule.executed",
+            {
+                "schedule_id": str(schedule.id),
+                "schedule_name": schedule.name,
+                "occurrence_at": occurrence.isoformat(),
+                "job_id": str(job.id),
+                "misfired": misfired,
+            },
         )
         return job
 

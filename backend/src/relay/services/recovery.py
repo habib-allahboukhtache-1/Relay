@@ -20,6 +20,7 @@ from relay.services.failures import (
 )
 from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
+from relay.services.webhooks import emit_webhook
 
 
 @dataclass
@@ -202,5 +203,30 @@ class RecoveryService:
             worker.last_activity_at = now
 
         if job is not None:
+            event_type = (
+                "job.retry_scheduled"
+                if job.status is JobStatus.RETRY_WAIT
+                else "job.cancelled"
+                if job.status is JobStatus.CANCELLED
+                else "job.failed"
+            )
+            await emit_webhook(
+                self.session,
+                event_type,
+                {
+                    "job_id": str(job.id),
+                    "assignment_id": str(assignment.id),
+                    "worker_id": str(assignment.worker_id),
+                    "attempt_number": assignment.attempt_number,
+                    "status": job.status.value,
+                    "failure_reason": job.failure_reason,
+                },
+            )
+            if job.status is JobStatus.FAILED:
+                await emit_webhook(
+                    self.session,
+                    "job.dead_lettered",
+                    {"job_id": str(job.id), "failure_reason": job.failure_reason},
+                )
             await handle_job_terminal(self.session, job, now=now)
         await self.session.commit()

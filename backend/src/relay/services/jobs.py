@@ -1,6 +1,5 @@
 import uuid
-from datetime import datetime
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +8,7 @@ from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
 from relay.schemas.jobs import JobCreate, JobOrder
+from relay.services.clock import database_now
 from relay.services.errors import (
     NotFoundError,
     QueueInactiveError,
@@ -36,7 +36,7 @@ class JobService:
         if not queue.is_active:
             raise QueueInactiveError(f"Queue '{queue.name}' is inactive.")
 
-        now = await self._database_now()
+        now = await database_now(self.session)
         priority = queue.default_priority if data.priority is None else data.priority
         job = Job(
             name=data.name,
@@ -109,7 +109,7 @@ class JobService:
         job = await self._lock(job_id)
         if job.status is JobStatus.RUNNING:
             raise RunningJobCancellationError(job_id)
-        now = await self._database_now()
+        now = await database_now(self.session)
         apply_transition(job, JobStatus.CANCELLED, at=now)
         await self.session.commit()
         await self.session.refresh(job)
@@ -117,7 +117,7 @@ class JobService:
 
     async def start(self, job_id: uuid.UUID) -> Job:
         job = await self._lock(job_id)
-        now = await self._database_now()
+        now = await database_now(self.session)
         apply_transition(job, JobStatus.RUNNING, at=now)
         await self.session.commit()
         await self.session.refresh(job)
@@ -125,7 +125,7 @@ class JobService:
 
     async def complete(self, job_id: uuid.UUID, *, result: Any = None) -> Job:
         job = await self._lock(job_id)
-        now = await self._database_now()
+        now = await database_now(self.session)
         apply_transition(job, JobStatus.COMPLETED, at=now)
         job.result = result
         await self.session.commit()
@@ -140,7 +140,7 @@ class JobService:
         failure_reason: str = "execution_failed",
     ) -> Job:
         job = await self._lock(job_id)
-        now = await self._database_now()
+        now = await database_now(self.session)
         apply_transition(job, JobStatus.FAILED, at=now)
         job.error = error
         job.failure_reason = failure_reason
@@ -153,9 +153,3 @@ class JobService:
         if job is None:
             raise NotFoundError(f"Job {job_id} was not found.")
         return job
-
-    async def _database_now(self) -> datetime:
-        now = await self.session.scalar(select(func.now()))
-        if now is None:
-            raise RuntimeError("The database did not return its current time.")
-        return cast(datetime, now)

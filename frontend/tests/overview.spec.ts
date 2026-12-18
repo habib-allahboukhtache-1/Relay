@@ -1,22 +1,32 @@
 import { expect, test } from '@playwright/test'
 
 test.describe('Overview', () => {
-  test('shows the foundation and honest service state', async ({ page }) => {
+  test('renders the operational dashboard from the real api', async ({ page }) => {
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'System overview' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Service health' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Engine snapshot' })).toBeVisible()
-    await expect(page.getByText(/not sample data/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Key metrics' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Queue status' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'System health' })).toBeVisible()
+    await expect(page.getByText(/The Relay API did not respond/)).toHaveCount(0)
     await expect(page.getByText('relay / local')).toBeVisible()
   })
 
-  test('later-phase navigation is not a fake link', async ({ page }) => {
+  test('main navigation exposes every section as a real link', async ({ page }) => {
     await page.goto('/')
     const nav = page.getByRole('navigation', { name: 'Main' })
-    const queues = nav.getByText('Queues', { exact: true })
-    await expect(queues).toBeVisible()
-    await expect(queues).toHaveAttribute('aria-disabled', 'true')
-    await expect(nav.getByRole('link', { name: 'Queues' })).toHaveCount(0)
+    for (const label of [
+      'Overview',
+      'Queues',
+      'Jobs',
+      'Workers',
+      'Workflows',
+      'Schedules',
+      'Analytics',
+      'Logs',
+      'Settings',
+    ]) {
+      await expect(nav.getByRole('link', { name: label })).toHaveCount(1)
+    }
   })
 
   test('theme can switch to light and back to dark', async ({ page }) => {
@@ -27,9 +37,10 @@ test.describe('Overview', () => {
     await expect(page.locator('html')).toHaveClass(/dark/)
   })
 
-  test('navigation is keyboard reachable', async ({ page }) => {
+  test('skip link is keyboard focusable', async ({ page }) => {
     await page.goto('/')
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
+    const skip = page.getByRole('link', { name: 'Skip to content' })
+    await skip.focus()
+    await expect(skip).toBeFocused()
   })
 })

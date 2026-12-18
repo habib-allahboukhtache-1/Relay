@@ -20,7 +20,7 @@ const themeScript = `
 try {
   var stored = localStorage.getItem('relay-theme');
   var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  var isDark = stored === 'dark' || ((!stored || stored === 'system') ? prefersDark : false);
+  var isDark = stored === 'light' ? false : stored === 'system' ? prefersDark : true;
   document.documentElement.classList.toggle('dark', isDark);
   document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
 } catch (e) {}

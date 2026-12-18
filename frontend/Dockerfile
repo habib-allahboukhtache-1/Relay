@@ -6,7 +6,7 @@ RUN npm ci
 
 COPY src ./src
 COPY public ./public
-COPY tsconfig.json next.config.ts ./
+COPY tsconfig.json next.config.ts postcss.config.mjs ./
 
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

@@ -94,7 +94,7 @@ async def test_cancel_eligible_job(api_client: AsyncClient) -> None:
     assert response.json()["cancelled_at"] is not None
 
 
-async def test_cancel_running_job_is_conflict(
+async def test_cancel_running_job_requests_cooperative_cancellation(
     api_client: AsyncClient, session: AsyncSession
 ) -> None:
     queue = await create_queue(api_client)
@@ -103,8 +103,10 @@ async def test_cancel_running_job_is_conflict(
 
     response = await api_client.post(f"/api/v1/jobs/{job['id']}/cancel")
 
-    assert response.status_code == 409
-    assert response.json()["code"] == "running_job_not_cancellable"
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "RUNNING"
+    assert body["cancel_requested_at"] is not None
 
 
 async def test_cancel_completed_job_is_invalid_transition(

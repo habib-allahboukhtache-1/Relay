@@ -11,7 +11,13 @@ from relay.services.state import ALLOWED_TRANSITIONS, apply_transition, can_tran
 EXPECTED = {
     JobStatus.PENDING: {JobStatus.QUEUED, JobStatus.CANCELLED},
     JobStatus.QUEUED: {JobStatus.RUNNING, JobStatus.CANCELLED},
-    JobStatus.RUNNING: {JobStatus.COMPLETED, JobStatus.FAILED},
+    JobStatus.RUNNING: {
+        JobStatus.COMPLETED,
+        JobStatus.FAILED,
+        JobStatus.RETRY_WAIT,
+        JobStatus.CANCELLED,
+    },
+    JobStatus.RETRY_WAIT: {JobStatus.QUEUED, JobStatus.CANCELLED},
     JobStatus.COMPLETED: set(),
     JobStatus.FAILED: set(),
     JobStatus.CANCELLED: set(),

@@ -39,6 +39,19 @@ def make_claimed_job(*, task_type: str = "test.task", payload: Any = None) -> Cl
             "status": JobStatus.RUNNING,
             "scheduled_at": None,
             "timeout_seconds": None,
+            "retry_policy": {
+                "max_attempts": 3,
+                "strategy": "EXPONENTIAL",
+                "initial_delay_seconds": 5.0,
+                "max_delay_seconds": 300.0,
+                "backoff_multiplier": 2.0,
+                "jitter": 0.2,
+            },
+            "attempt_count": 1,
+            "next_retry_at": None,
+            "cancel_requested_at": None,
+            "idempotency_key": None,
+            "replayed_from_job_id": None,
             "created_at": now,
             "updated_at": now,
             "started_at": now,
@@ -99,9 +112,8 @@ async def test_missing_handler_is_reported_as_failure() -> None:
 
     assert not fake.completed
     _, failure = fake.failures[0]
-    assert failure.failure_reason == "task_failed"
-    assert failure.error is not None
-    assert failure.error["code"] == "handler_not_found"
+    assert failure.code == "handler_not_found"
+    assert failure.retryable is False
 
 
 @pytest.mark.asyncio
@@ -115,9 +127,9 @@ async def test_expected_task_failure_is_reported() -> None:
     fake, _ = await run_job(registry, make_claimed_job(task_type="test.fails"))
 
     _, failure = fake.failures[0]
-    assert failure.error is not None
-    assert failure.error["code"] == "expected_failure"
-    assert failure.error["details"] == {"reason": "input"}
+    assert failure.code == "expected_failure"
+    assert failure.details == {"reason": "input"}
+    assert failure.retryable is False
 
 
 @pytest.mark.asyncio
@@ -131,10 +143,9 @@ async def test_unexpected_exception_is_reported() -> None:
     fake, _ = await run_job(registry, make_claimed_job(task_type="test.crashes"))
 
     _, failure = fake.failures[0]
-    assert failure.failure_reason == "handler_exception"
-    assert failure.error is not None
-    assert failure.error["code"] == "handler_exception"
-    assert failure.error["details"] == {"exception_type": "RuntimeError"}
+    assert failure.code == "handler_exception"
+    assert failure.error_type == "RuntimeError"
+    assert failure.retryable is False
 
 
 @pytest.mark.asyncio
@@ -148,8 +159,7 @@ async def test_non_json_result_is_reported() -> None:
     fake, _ = await run_job(registry, make_claimed_job(task_type="test.invalid_result"))
 
     _, failure = fake.failures[0]
-    assert failure.error is not None
-    assert failure.error["code"] == "invalid_result"
+    assert failure.code == "invalid_result"
 
 
 @pytest.mark.asyncio
@@ -171,6 +181,4 @@ async def test_invalid_payload_is_reported() -> None:
     )
 
     _, failure = fake.failures[0]
-    assert failure.failure_reason == "task_failed"
-    assert failure.error is not None
-    assert failure.error["code"] == "invalid_payload"
+    assert failure.code == "invalid_payload"

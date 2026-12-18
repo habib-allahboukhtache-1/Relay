@@ -173,8 +173,10 @@ async def test_failed_execution_report(api_client: AsyncClient) -> None:
         f"/internal/v1/assignments/{claimed['assignment_id']}/fail",
         json={
             "fencing_token": claimed["fencing_token"],
-            "error": {"code": "task_failed", "message": "handler exploded"},
-            "failure_reason": "handler_exception",
+            "code": "handler_exception",
+            "message": "handler exploded",
+            "error_type": "RuntimeError",
+            "retryable": False,
         },
         headers=auth(registration["token"]),
     )

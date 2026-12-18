@@ -15,6 +15,7 @@ def make_context(payload: object) -> TaskContext:
     return TaskContext(
         job_id=uuid.uuid4(),
         assignment_id=uuid.uuid4(),
+        attempt_number=1,
         task_type="test.task",
         payload=payload,  # type: ignore[arg-type]
         metadata=None,

@@ -15,7 +15,6 @@ from relay.services.errors import (
     InvalidJobTransitionError,
     NotFoundError,
     QueueInactiveError,
-    RunningJobCancellationError,
 )
 from relay.services.jobs import JobService
 from relay.services.queues import QueueService
@@ -132,14 +131,20 @@ async def test_cancel_pending_or_queued_job(session: AsyncSession) -> None:
     assert cancelled.cancelled_at is not None
 
 
-async def test_cancel_running_job_requires_worker_cooperation(session: AsyncSession) -> None:
+async def test_cancel_running_job_requests_cooperative_cancellation(
+    session: AsyncSession,
+) -> None:
     queue = await create_queue(session)
     service = JobService(session)
     job = await submit(session, queue)
     await service.start(job.id)
 
-    with pytest.raises(RunningJobCancellationError):
-        await service.cancel(job.id)
+    requested = await service.cancel(job.id)
+    repeated = await service.cancel(job.id)
+
+    assert requested.status is JobStatus.RUNNING
+    assert requested.cancel_requested_at is not None
+    assert repeated.cancel_requested_at == requested.cancel_requested_at
 
 
 async def test_cancel_terminal_job_is_invalid(session: AsyncSession) -> None:

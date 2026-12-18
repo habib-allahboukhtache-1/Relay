@@ -27,6 +27,7 @@ from relay.services.errors import (
 )
 from relay.services.jobs import JobService
 from relay.services.queues import QueueService
+from relay.services.recovery import RecoveryService
 from relay.services.workers import WorkerService
 from tests.integration.support import job_payload, queue_payload, requires_database
 
@@ -135,7 +136,7 @@ async def test_heartbeat_updates_worker_and_extends_lease(session: AsyncSession)
     _, claimed = await submit_and_claim(session, queue, worker)
     before = claimed.assignment.lease_expires_at
 
-    updated, server_time, lease_expires_at = await WorkerService(session).heartbeat(
+    updated, server_time, lease_expires_at, cancelled_ids = await WorkerService(session).heartbeat(
         worker.id,
         WorkerHeartbeat(active_assignment_ids=[claimed.assignment.id]),
     )
@@ -143,6 +144,7 @@ async def test_heartbeat_updates_worker_and_extends_lease(session: AsyncSession)
     await session.refresh(claimed.assignment)
     assert updated.last_heartbeat_at is not None
     assert server_time.tzinfo is not None
+    assert cancelled_ids == []
     assert lease_expires_at > before
     assert claimed.assignment.lease_expires_at > before
 
@@ -219,14 +221,14 @@ async def test_reaper_marks_workers_unhealthy_then_offline(
 
     worker.last_heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
     await session.commit()
-    first = await service.reap()
+    first = await service.reap_workers()
     await session.refresh(worker)
     assert first.workers_marked_unhealthy == 1
     assert worker.status is WorkerStatus.UNHEALTHY
 
     worker.last_heartbeat_at = datetime.now(UTC) - timedelta(seconds=100)
     await session.commit()
-    second = await service.reap()
+    second = await service.reap_workers()
     await session.refresh(worker)
     assert second.workers_marked_offline == 1
     assert worker.status is WorkerStatus.OFFLINE
@@ -241,15 +243,17 @@ async def test_reaper_expires_stale_assignment_and_fails_job(
     claimed.assignment.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await session.commit()
 
-    summary = await WorkerService(session).reap()
+    summary = await RecoveryService(session).recover()
 
     await session.refresh(claimed.assignment)
     await session.refresh(job)
     await session.refresh(worker)
-    assert summary.assignments_expired == 1
+    assert summary.expired_assignments == 1
+    assert summary.retried_jobs == 1
     assert claimed.assignment.status is AssignmentStatus.EXPIRED
-    assert job.status is JobStatus.FAILED
+    assert job.status is JobStatus.RETRY_WAIT
     assert job.failure_reason == "assignment_expired"
+    assert job.next_retry_at is not None
     assert worker.active_jobs == 0
 
 

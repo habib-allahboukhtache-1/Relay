@@ -163,8 +163,9 @@ async def start_worker(stack: Stack, name: str, *, concurrency: int = 1) -> Work
     return handle
 
 
-async def create_queue(client: httpx.AsyncClient) -> dict:
-    response = await client.post("/api/v1/queues", json={"name": "email"})
+async def create_queue(client: httpx.AsyncClient, **overrides) -> dict:
+    payload = {"name": "email", **overrides}
+    response = await client.post("/api/v1/queues", json=payload)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -283,7 +284,18 @@ async def test_worker_disconnection_is_detected(stack: Stack) -> None:
         await registered_workers(client, {"worker-a", "worker-b"})
 
         long_job = await submit(
-            client, queue["id"], task_type="examples.sleep", payload={"seconds": 10}
+            client,
+            queue["id"],
+            task_type="examples.sleep",
+            payload={"seconds": 10},
+            retry_policy={
+                "max_attempts": 3,
+                "strategy": "FIXED",
+                "initial_delay_seconds": 60,
+                "max_delay_seconds": 60,
+                "backoff_multiplier": 1,
+                "jitter": 0,
+            },
         )
         running = await wait_for_job(client, long_job["id"], {"RUNNING"})
         assert running["status"] == "RUNNING"
@@ -296,8 +308,8 @@ async def test_worker_disconnection_is_detected(stack: Stack) -> None:
         owner_handle.process.kill()
         await owner_handle.process.wait()
 
-        failed = await wait_for_job(client, long_job["id"], {"FAILED"}, timeout=25)
-        assert failed["failure_reason"] == "assignment_expired"
+        retrying = await wait_for_job(client, long_job["id"], {"RETRY_WAIT"}, timeout=25)
+        assert retrying["failure_reason"] == "assignment_expired"
 
         expired = (await assignments_for(uuid.UUID(long_job["id"])))[0]
         assert expired.status is AssignmentStatus.EXPIRED
@@ -308,8 +320,51 @@ async def test_worker_disconnection_is_detected(stack: Stack) -> None:
 
         await wait_for(owner_offline, timeout=20, label="killed worker offline")
 
+        cancelled = await client.post(f"/api/v1/jobs/{long_job['id']}/cancel")
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "CANCELLED"
+
         follow_up = await submit(
             client, queue["id"], task_type="examples.echo", payload={"ok": True}
         )
         completed = await wait_for_job(client, follow_up["id"], {"COMPLETED"})
         assert completed["result"] == {"echo": {"ok": True}}
+
+
+async def test_lost_worker_job_is_retried_and_completed_by_another_worker(
+    stack: Stack,
+) -> None:
+    retry_policy = {
+        "max_attempts": 3,
+        "strategy": "FIXED",
+        "initial_delay_seconds": 0.5,
+        "max_delay_seconds": 5,
+        "backoff_multiplier": 2,
+        "jitter": 0,
+    }
+    async with stack.client() as client:
+        queue = await create_queue(client, default_retry_policy=retry_policy)
+        await start_worker(stack, "worker-a", concurrency=1)
+        await start_worker(stack, "worker-b", concurrency=1)
+        await registered_workers(client, {"worker-a", "worker-b"})
+
+        job = await submit(client, queue["id"], task_type="examples.recoverable")
+        await wait_for_job(client, job["id"], {"RUNNING"})
+
+        assignment = (await assignments_for(uuid.UUID(job["id"])))[0]
+        async with AsyncSessionLocal() as session:
+            owner = await session.get(Worker, assignment.worker_id)
+        assert owner is not None
+        stack.workers[owner.name].process.kill()
+        await stack.workers[owner.name].process.wait()
+
+        completed = await wait_for_job(client, job["id"], {"COMPLETED"}, timeout=35)
+        assert completed["attempt_count"] == 2
+        assert completed["result"] == {"attempt": 2, "recovered": True}
+
+        history = await assignments_for(uuid.UUID(job["id"]))
+        assert {item.status for item in history} == {
+            AssignmentStatus.EXPIRED,
+            AssignmentStatus.COMPLETED,
+        }
+        assert len({item.worker_id for item in history}) == 2

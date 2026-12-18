@@ -23,6 +23,7 @@ from relay.services.errors import (
 )
 from relay.services.jobs import JobService
 from relay.services.queues import QueueService
+from relay.services.recovery import RecoveryService
 from relay.services.workers import WorkerService
 from tests.integration.support import job_payload, queue_payload, requires_database
 
@@ -195,14 +196,19 @@ async def test_failed_report_records_error(session: AsyncSession) -> None:
         claimed.assignment.id,
         AssignmentFailure(
             fencing_token=claimed.assignment.fencing_token,
-            error={"code": "task_failed", "message": "boom"},
-            failure_reason="task_failed",
+            code="task_failed",
+            message="boom",
+            retryable=False,
         ),
     )
 
     assert assignment.status.value == "FAILED"
+    assert assignment.failure_reason == "task_failed"
+    assert assignment.error_category == "PERMANENT"
     assert job.status is JobStatus.FAILED
-    assert job.error == {"code": "task_failed", "message": "boom"}
+    assert job.error is not None
+    assert job.error["code"] == "task_failed"
+    assert job.error["category"] == "PERMANENT"
     assert job.failure_reason == "task_failed"
 
 
@@ -262,7 +268,9 @@ async def test_late_report_after_expiry_is_rejected(session: AsyncSession) -> No
     assert claimed is not None
     claimed.assignment.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await session.commit()
-    await WorkerService(session).reap()
+    await RecoveryService(session).recover()
+    await session.refresh(claimed.assignment)
+    assert claimed.assignment.status.value == "EXPIRED"
 
     with pytest.raises(AssignmentNotActiveError):
         await service.complete(

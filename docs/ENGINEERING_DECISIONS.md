@@ -431,3 +431,43 @@ This document is the decision log for Relay. Each entry records the context, dec
 **Decision.** Ship `relay-sdk` (Python) and `@relay/sdk` (TypeScript) with typed models, resource clients, pagination helpers, error hierarchies, and retry rules limited to safe requests. The Python async facade currently delegates network I/O to worker threads.
 
 **Consequences.** Both packages build and test locally but are not published. No registry ownership or release credentials are claimed.
+
+## ADR-035 - Metrics are bounded Prometheus instrumentation
+
+**Status:** Accepted
+
+**Decision.** Use `prometheus-client` with a dedicated registry. Labels are limited to queues, task types, route templates, statuses, and categories. Gauges are refreshed from PostgreSQL by maintenance; counters and histograms are updated at domain events.
+
+**Consequences.** `/metrics` is scrapeable without a vendor dependency. Identifiers and search terms never enter labels. Histograms provide averages and percentiles through Prometheus rather than fabricated stored values.
+
+## ADR-036 - Tracing is OpenTelemetry with a bounded PostgreSQL exporter
+
+**Status:** Accepted
+
+**Decision.** Use the OpenTelemetry API/SDK and W3C trace-context propagation. A custom span exporter serializes spans into a bounded queue; a background writer persists them to `trace_spans`. Dropping spans is preferred over blocking requests.
+
+**Consequences.** Trace storage is queryable in the existing database. Worker reports join worker-created trace context through injected `traceparent` headers. Worker execution spans are not yet persisted by the worker process.
+
+## ADR-037 - API rollups are buffered minute aggregates
+
+**Status:** Accepted
+
+**Decision.** The API middleware buffers minute-level request aggregates in memory; maintenance upserts them into `api_request_rollups`.
+
+**Consequences.** Request handling avoids a database write per request. At most the current minute is lost on abrupt exit. Historical API latency and error rates come from these real aggregates.
+
+## ADR-038 - Alerting is stateful and notification is an outbox
+
+**Status:** Accepted
+
+**Decision.** Alert rules are evaluated against bounded real metrics. Active instances transition through PENDING, FIRING, and RESOLVED with a partial unique active constraint. Notifications are persisted and dispatched asynchronously.
+
+**Consequences.** Alert storms are limited by one active instance per rule and cooldown. Notification failure cannot block job processing.
+
+## ADR-039 - Telemetry retention is explicit and bounded
+
+**Status:** Accepted
+
+**Decision.** Job logs, spans, API rollups, webhook deliveries, and alert history have independent retention periods and bounded batch cleanup. Prometheus owns high-frequency metric storage.
+
+**Consequences.** PostgreSQL growth is controlled without deleting job or workflow history. Observability data loss under overload is a deliberate availability trade-off.

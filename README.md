@@ -2,19 +2,19 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 6: Developer SDKs & API.** Analytics, the full dashboard, and production hardening are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 7: Monitoring & Observability.** The full operational dashboard and production hardening are not implemented yet.
 
-## Phase 6 scope
+## Phase 7 scope
 
-- Scoped API keys with hashed storage, revocation, rotation, expiry, and last-used tracking.
-- Centralized scope enforcement for the public API.
-- Separate external API-key and internal worker authentication.
-- Python SDK (`relay-python/`) with sync and async facades, typed models, pagination, and error mapping.
-- TypeScript SDK (`relay-js/`) with typed resources, pagination generators, and error mapping.
-- Persistent webhook subscriptions, signed asynchronous delivery, retries, and delivery history.
-- Redis-backed rate limiting with `Retry-After` and rate-limit headers.
-- Expanded OpenAPI metadata and developer documentation.
-- API, SDK, webhook, authentication, and live integration tests.
+- Prometheus-compatible counters, gauges, and histograms across jobs, queues, workers, schedules, workflows, webhooks, and the API.
+- `/metrics` exposition with bounded labels and optional bearer protection.
+- Structured JSON logging with service/component context, request and trace correlation, and recursive secret redaction.
+- Persistent job execution logs from system events and task handlers, with search and filtering.
+- OpenTelemetry tracing with W3C trace-context propagation and PostgreSQL span storage.
+- Configurable alert rules, state evaluation, history, and webhook notifications.
+- Historical analytics, queue diagnostics, worker utilization, API performance rollups, and health aggregation.
+- Bounded telemetry retention and non-blocking observability failure behavior.
+- Observability frontend routes for overview, metrics, queues, workers, workflows, API performance, alerts, traces, health, and log search.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

@@ -86,6 +86,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 7 — Monitoring & Observability
 
+**Status:** implemented.
+
 **Outcome:** measurable, diagnosable execution.
 
 - Prometheus metrics derived from real transitions and queue queries.

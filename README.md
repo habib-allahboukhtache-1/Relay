@@ -2,21 +2,22 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 4: Reliability & Fault Tolerance.** Advanced scheduling, workflows, SDKs, and analytics are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 5: Advanced Scheduling & Workflows.** SDKs, analytics, and the full dashboard are not implemented yet.
 
-## Phase 4 scope
+## Phase 5 scope
 
-- Validated retry policies with fixed, exponential, and jittered delays.
-- Per-job and per-queue retry and timeout defaults.
-- `RETRY_WAIT` lifecycle state with a PostgreSQL-backed activation scheduler.
-- Cooperative execution timeouts and control-plane execution deadlines.
-- Lease recovery, worker-loss detection, and safe reassignment through retries.
-- Persistent attempt history with fenced ownership.
-- Dead-letter storage, inspection, requeue, and guarded discard.
-- Central failure classification and structured error records.
-- Idempotent job submission with `Idempotency-Key`.
-- Cooperative cancellation of running jobs through the worker protocol.
-- Recovery and retry maintenance services safe to repeat and run concurrently.
+- Delayed-job activation with priority-preserving dispatch.
+- Interval and cron schedules with IANA timezones.
+- DST-safe occurrence calculation with documented gap and ambiguity policy.
+- Misfire policies: `SKIP`, `RUN_ONCE`, and bounded `CATCH_UP`.
+- Persistent schedule history and unique occurrence protection.
+- PostgreSQL-backed scheduler services safe across multiple instances.
+- Job dependencies with `ALL_SUCCESS`, `ALL_COMPLETED`, and `ANY_SUCCESS`.
+- Cycle detection, dependency graphs, and automatic dependent activation or failure.
+- Versioned workflow definitions with validation.
+- Workflow executions, step executions, parallel branches, conditional steps, and output passing.
+- Workflow failure strategies, pause/resume/cancel, and restart reconciliation.
+- Read-only React Flow workflow visualization backed by real API state.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

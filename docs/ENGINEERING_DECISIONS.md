@@ -1,0 +1,199 @@
+# Engineering decisions
+
+This document is the decision log for Relay. Each entry records the context, decision, and practical consequences. Later entries may supersede earlier ones; superseded decisions remain in the history.
+
+## ADR-001 — Modular backend with independent processes
+
+**Status:** Accepted
+
+**Context.** Relay needs separate API, scheduling, worker, and recovery workloads. Separating them into unrelated microservices would duplicate policy and make transaction boundaries harder to reason about.
+
+**Decision.** Use one modular Python package with independently runnable processes. Domain services own policy; adapters own FastAPI, SQLAlchemy, PostgreSQL, Redis, and worker transport details.
+
+**Consequences.**
+
+- Cross-process behavior requires explicit contracts and integration tests.
+- Development and deployment remain simpler than independent services.
+- Domain code can be reused without importing a web framework.
+
+## ADR-002 — PostgreSQL is authoritative
+
+**Status:** Accepted
+
+**Context.** Correct job delivery depends on durable state, atomic claims, constraints, and recovery after process failure.
+
+**Decision.** PostgreSQL owns jobs, attempts, queues, leases, retry state, dead-letter records, and execution history.
+
+**Consequences.**
+
+- Dispatch has a measurable PostgreSQL cost.
+- Recovery and correctness can be tested against the actual database.
+- State transitions use short transactions and conditional writes.
+
+## ADR-003 — Redis is disposable acceleration
+
+**Status:** Accepted
+
+**Context.** Redis is useful for fast hints, caches, and rate limiting, but dual-writing authoritative state creates consistency ambiguity.
+
+**Decision.** Redis may accelerate or notify but never exclusively own execution truth. Redis loss must degrade latency rather than correctness.
+
+**Consequences.**
+
+- Dispatch retains a PostgreSQL polling fallback.
+- Caches require bounded staleness and invalidation rules.
+- Redis locks are not used as correctness fencing.
+
+## ADR-004 — At-least-once execution
+
+**Status:** Accepted
+
+**Context.** A worker can fail after performing an external side effect but before acknowledging it. No generic coordinator can infer whether that side effect occurred.
+
+**Decision.** Promise at-least-once execution. Use submission idempotency, attempt identity, leases, and fencing to protect Relay state. Require idempotent application handlers.
+
+**Consequences.**
+
+- Duplicate application effects remain possible and must be documented.
+- SDKs will make idempotency straightforward.
+- Fault-injection tests must cover the ambiguous outcome window.
+
+## ADR-005 — Workers use outbound HTTP
+
+**Status:** Accepted
+
+**Context.** Workers may run in private networks and should not require inbound control-plane connectivity.
+
+**Decision.** Workers initiate registration, claim, heartbeat, completion, and failure requests through a separately authenticated internal API.
+
+**Consequences.**
+
+- The protocol needs explicit versioning and service authentication.
+- Claim behavior can be tested without a separate broker.
+- Long-lived connections and request overhead require measurement in Phase 9.
+
+## ADR-006 — Terminal jobs are immutable
+
+**Status:** Accepted
+
+**Context.** Retrying a terminal job in place complicates idempotency, audit history, and stale-worker fencing.
+
+**Decision.** Manual retry and dead-letter replay create a new linked job. The original job and attempts remain immutable.
+
+**Consequences.**
+
+- Job lineage needs an explicit relationship.
+- Queries must expose both original and replacement jobs.
+- Audit history remains straightforward to interpret.
+
+## ADR-007 — Database time for eligibility and leases
+
+**Status:** Accepted
+
+**Context.** Worker and scheduler clocks can drift, causing premature expiry or delayed activation.
+
+**Decision.** Use database time for authoritative scheduling and lease decisions. Worker clocks may be used only for display and local diagnostics.
+
+**Consequences.**
+
+- Database availability becomes part of correctness.
+- Tests should inject controlled database times where practical.
+- Client timestamps are informational unless explicitly accepted as user intent.
+
+## ADR-008 — One trusted control plane initially
+
+**Status:** Accepted
+
+**Context.** Relay is initially a single deployment for one trusted organization or environment. Premature tenant isolation would expand Phase 1 without product evidence.
+
+**Decision.** Do not add tenant identifiers or tenant authorization in the initial schema. Use surrogate resource identifiers and keep authorization outside domain models.
+
+**Consequences.**
+
+- The deployment is not safe for public untrusted access without authentication.
+- Multi-tenant adoption later requires a deliberate schema and authorization phase.
+- The interface must not imply isolation that does not exist.
+
+## ADR-009 — FastAPI versioned API, separate internal protocol
+
+**Status:** Accepted
+
+**Context.** Public resource contracts and worker transport evolve at different rates and require different protection.
+
+**Decision.** Public APIs use `/api/v1`; worker APIs use `/internal/v1`; operational health endpoints remain unversioned.
+
+**Consequences.**
+
+- OpenAPI can expose public routes separately from internal worker routes.
+- Authentication policy can differ by route namespace.
+- SDK generation targets only the supported public contract.
+
+## ADR-010 — Error responses use problem details
+
+**Status:** Accepted
+
+**Context.** Clients need stable, actionable errors without implementation details.
+
+**Decision.** Use RFC 9457-style `application/problem+json` responses with stable error codes, safe details, and request IDs.
+
+**Consequences.**
+
+- Domain and transport errors require explicit mappings.
+- Internal exceptions remain in server logs.
+- SDKs can parse one consistent error shape.
+
+## ADR-011 — Migrations are explicit and expand-contract
+
+**Status:** Accepted
+
+**Context.** Destructive schema changes can make rolling deployments and rollback unsafe.
+
+**Decision.** Use reviewed Alembic migrations, deterministic naming conventions, and expand-and-contract changes. A dedicated migration process runs before the API.
+
+**Consequences.**
+
+- Releases may require multiple compatible schema steps.
+- Migration application is tested against an empty PostgreSQL database.
+- The application never silently mutates production schema on startup.
+
+## ADR-012 — Real infrastructure in integration and browser tests
+
+**Status:** Accepted
+
+**Context.** SQLite and mocked Redis do not reproduce PostgreSQL constraints, concurrency, or network failure behavior.
+
+**Decision.** Integration and Playwright tests run against real PostgreSQL and Redis instances. Unit tests may isolate pure logic, but infrastructure behavior is never replaced with an unqualified mock.
+
+**Consequences.**
+
+- Tests require Docker.
+- CI runs longer but validates operational assumptions.
+- Failure injection can use real connection and container boundaries.
+
+## ADR-013 — npm and uv for reproducible dependency management
+
+**Status:** Accepted
+
+**Context.** The host has npm but not uv or pnpm. The project benefits from locked Python dependencies without adding a second JavaScript package manager.
+
+**Decision.** Use npm with a committed lockfile for the frontend and uv with a committed lockfile for the backend. Pin production container runtimes separately.
+
+**Consequences.**
+
+- Local backend setup requires uv or the supplied container.
+- npm and uv versions should be pinned in CI where practical.
+- Dependency upgrades occur explicitly through lockfile updates.
+
+## ADR-014 — Frontend is a server-client application
+
+**Status:** Accepted
+
+**Context.** The dashboard needs real backend data and must never connect directly to infrastructure.
+
+**Decision.** Use Next.js App Router Server Components for initial reads and small Client Components for interaction. Keep API access in a server-only client.
+
+**Consequences.**
+
+- Initial views can render authoritative data without exposing internal credentials.
+- Real-time behavior later needs an explicit refresh or event strategy.
+- Client bundles contain interaction, not orchestration policy.

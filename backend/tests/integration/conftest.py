@@ -22,7 +22,12 @@ async def clean_database() -> AsyncIterator[None]:
         yield
         return
     async with engine.begin() as connection:
-        await connection.execute(text("TRUNCATE TABLE jobs, queues RESTART IDENTITY CASCADE"))
+        await connection.execute(
+            text(
+                "TRUNCATE TABLE job_assignments, worker_queue_subscriptions, "
+                "workers, jobs, queues RESTART IDENTITY CASCADE"
+            )
+        )
     yield
     # Connections must not leak between pytest event loops.
     await engine.dispose()

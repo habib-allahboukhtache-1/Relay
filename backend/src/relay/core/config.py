@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     worker_offline_after_seconds: int = Field(default=90, ge=3, le=7200)
     assignment_lease_seconds: int = Field(default=60, ge=2, le=3600)
     worker_reaper_interval_seconds: int = Field(default=15, ge=1, le=300)
+    schedule_misfire_grace_seconds: int = Field(default=60, ge=0, le=3600)
 
     @model_validator(mode="after")
     def worker_timings_are_ordered(self) -> "Settings":

@@ -136,3 +136,21 @@ class DeadLetterNotFoundError(NotFoundError):
 
 class DeadLetterStateConflictError(ConflictError):
     code = "dead_letter_state_conflict"
+
+
+class InvalidScheduleError(DomainError):
+    status_code = 422
+    code = "invalid_schedule"
+
+
+class JobNotEligibleForDependenciesError(ConflictError):
+    code = "job_not_eligible_for_dependencies"
+
+
+class DependencyCycleError(DomainError):
+    status_code = 422
+    code = "dependency_cycle"
+
+
+class ScheduleNameConflictError(ConflictError):
+    code = "schedule_name_conflict"

@@ -41,6 +41,34 @@ def submission_fingerprint(data: JobCreate) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def build_job(data: JobCreate, queue: Queue) -> Job:
+    """Create an unpersisted job using queue defaults.
+
+    Callers own the transaction, status transition, and persistence.
+    """
+
+    retry_policy = data.retry_policy or RetryPolicy.model_validate(queue.default_retry_policy)
+    timeout_seconds = (
+        data.timeout_seconds if data.timeout_seconds is not None else queue.default_timeout_seconds
+    )
+    return Job(
+        name=data.name,
+        task_type=data.task_type,
+        queue_id=queue.id,
+        external_reference_id=data.external_reference_id,
+        payload=data.payload,
+        job_metadata=data.metadata,
+        priority=queue.default_priority if data.priority is None else data.priority,
+        scheduled_at=data.scheduled_at,
+        timeout_seconds=timeout_seconds,
+        retry_policy=retry_policy.model_dump(mode="json"),
+        attempt_count=0,
+        idempotency_key=None,
+        request_fingerprint=None,
+        status=JobStatus.PENDING,
+    )
+
+
 class JobService:
     """Owns job submission, queries, cancellation, and lifecycle transitions.
 
@@ -74,29 +102,9 @@ class JobService:
             raise QueueInactiveError(f"Queue '{queue.name}' is inactive.")
 
         now = await database_now(self.session)
-        priority = queue.default_priority if data.priority is None else data.priority
-        retry_policy = data.retry_policy or RetryPolicy.model_validate(queue.default_retry_policy)
-        timeout_seconds = (
-            data.timeout_seconds
-            if data.timeout_seconds is not None
-            else queue.default_timeout_seconds
-        )
-        job = Job(
-            name=data.name,
-            task_type=data.task_type,
-            queue_id=queue.id,
-            external_reference_id=data.external_reference_id,
-            payload=data.payload,
-            job_metadata=data.metadata,
-            priority=priority,
-            scheduled_at=data.scheduled_at,
-            timeout_seconds=timeout_seconds,
-            retry_policy=retry_policy.model_dump(mode="json"),
-            attempt_count=0,
-            idempotency_key=idempotency_key,
-            request_fingerprint=fingerprint if idempotency_key else None,
-            status=JobStatus.PENDING,
-        )
+        job = build_job(data, queue)
+        job.idempotency_key = idempotency_key
+        job.request_fingerprint = fingerprint if idempotency_key else None
         self.session.add(job)
 
         try:

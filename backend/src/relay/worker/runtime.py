@@ -205,7 +205,16 @@ class WorkerRuntime:
                 started,
                 code="invalid_payload",
                 message="The job payload could not be validated.",
-                details={"errors": exc.errors(include_url=False)},
+                details={
+                    "errors": [
+                        {
+                            "location": list(error.get("loc", ())),
+                            "message": error.get("msg", "Invalid value"),
+                            "type": error.get("type", "value_error"),
+                        }
+                        for error in exc.errors(include_url=False)
+                    ]
+                },
                 failure_reason="invalid_payload",
             )
         except asyncio.CancelledError:

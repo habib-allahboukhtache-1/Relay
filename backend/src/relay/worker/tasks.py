@@ -40,7 +40,16 @@ class TaskContext:
             raise TaskFailed(
                 "invalid_payload",
                 "The job payload does not match the task's expected input.",
-                {"errors": exc.errors(include_url=False)},
+                {
+                    "errors": [
+                        {
+                            "location": list(error.get("loc", ())),
+                            "message": error.get("msg", "Invalid value"),
+                            "type": error.get("type", "value_error"),
+                        }
+                        for error in exc.errors(include_url=False)
+                    ]
+                },
             ) from exc
 
 

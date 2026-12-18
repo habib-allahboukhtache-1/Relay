@@ -267,3 +267,16 @@ async def test_worker_listing_filters_status(session: AsyncSession) -> None:
 
     assert total == 1
     assert workers[0].name == "worker-a"
+
+
+async def test_drained_worker_can_resume(session: AsyncSession) -> None:
+    queue = await make_queue(session)
+    worker, _ = await register_worker(session)
+    await WorkerService(session).request_drain(worker.id)
+
+    resumed = await WorkerService(session).resume(worker.id)
+
+    assert resumed.status is WorkerStatus.ONLINE
+    assert resumed.draining_requested is False
+    await JobService(session).submit(JobCreate(**job_payload(str(queue.id))))
+    assert await AssignmentService(session).claim(worker.id) is not None

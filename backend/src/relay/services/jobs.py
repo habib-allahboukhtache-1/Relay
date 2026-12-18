@@ -2,14 +2,15 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay.domain.retry import RetryPolicy
+from relay.models.assignment import JobAssignment
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
@@ -151,6 +152,9 @@ class JobService:
         status: JobStatus | None = None,
         queue_id: uuid.UUID | None = None,
         priority: int | None = None,
+        worker_id: uuid.UUID | None = None,
+        created_after: datetime | None = None,
+        created_before: datetime | None = None,
         search: str | None = None,
         limit: int = 20,
         offset: int = 0,
@@ -163,6 +167,19 @@ class JobService:
             conditions.append(Job.queue_id == queue_id)
         if priority is not None:
             conditions.append(Job.priority == priority)
+        if worker_id is not None:
+            conditions.append(
+                exists(
+                    select(1).where(
+                        JobAssignment.job_id == Job.id,
+                        JobAssignment.worker_id == worker_id,
+                    )
+                )
+            )
+        if created_after is not None:
+            conditions.append(Job.created_at >= created_after)
+        if created_before is not None:
+            conditions.append(Job.created_at <= created_before)
         if search:
             escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             pattern = f"%{escaped}%"
@@ -205,6 +222,54 @@ class JobService:
             "job.cancelled",
             {"job_id": str(job.id), "status": job.status.value},
         )
+        await self.session.commit()
+        await self.session.refresh(job)
+        return job
+
+    async def retry(self, job_id: uuid.UUID) -> Job:
+        original = await self._lock(job_id)
+        if original.status not in {JobStatus.FAILED, JobStatus.CANCELLED}:
+            raise ConflictError(
+                f"Only FAILED or CANCELLED jobs can be retried, not {original.status.value}."
+            )
+        queue = await self.session.scalar(
+            select(Queue).where(Queue.id == original.queue_id).with_for_update(read=True)
+        )
+        if queue is None:
+            raise NotFoundError(f"Queue {original.queue_id} was not found.")
+        if not queue.is_active:
+            raise QueueInactiveError(f"Queue '{queue.name}' is inactive.")
+        now = await database_now(self.session)
+        job = Job(
+            name=original.name,
+            task_type=original.task_type,
+            queue_id=original.queue_id,
+            external_reference_id=original.external_reference_id,
+            payload=original.payload,
+            job_metadata=original.job_metadata,
+            priority=original.priority,
+            scheduled_at=None,
+            timeout_seconds=original.timeout_seconds,
+            retry_policy=original.retry_policy,
+            attempt_count=0,
+            replayed_from_job_id=original.id,
+            status=JobStatus.PENDING,
+        )
+        self.session.add(job)
+        await self.session.flush()
+        apply_transition(job, JobStatus.QUEUED, at=now)
+        await emit_webhook(
+            self.session,
+            "job.created",
+            {
+                "job_id": str(job.id),
+                "queue_id": str(job.queue_id),
+                "task_type": job.task_type,
+                "status": job.status.value,
+                "replayed_from_job_id": str(original.id),
+            },
+        )
+        record_job_submitted(queue.name, job.task_type)
         await self.session.commit()
         await self.session.refresh(job)
         return job

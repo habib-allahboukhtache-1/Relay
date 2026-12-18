@@ -26,7 +26,12 @@ EXPECTED = {
         WorkerStatus.UNHEALTHY,
         WorkerStatus.OFFLINE,
     },
-    WorkerStatus.DRAINING: {WorkerStatus.OFFLINE, WorkerStatus.UNHEALTHY},
+    WorkerStatus.DRAINING: {
+        WorkerStatus.OFFLINE,
+        WorkerStatus.UNHEALTHY,
+        WorkerStatus.ONLINE,
+        WorkerStatus.BUSY,
+    },
     WorkerStatus.UNHEALTHY: {
         WorkerStatus.ONLINE,
         WorkerStatus.BUSY,

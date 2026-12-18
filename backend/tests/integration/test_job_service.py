@@ -218,3 +218,26 @@ async def test_concurrent_cancellation_has_one_winner(session: AsyncSession) -> 
     outcomes = [first, second]
     assert sum(isinstance(outcome, ConflictError) for outcome in outcomes) == 1
     assert sum(not isinstance(outcome, ConflictError) for outcome in outcomes) == 1
+
+
+async def test_failed_job_can_be_retried_as_a_linked_job(session: AsyncSession) -> None:
+    queue = await create_queue(session)
+    service = JobService(session)
+    original = await submit(session, queue)
+    await service.start(original.id)
+    await service.fail(original.id, failure_reason="test_failure")
+
+    retried = await service.retry(original.id)
+
+    assert retried.id != original.id
+    assert retried.replayed_from_job_id == original.id
+    assert retried.status is JobStatus.QUEUED
+    assert retried.attempt_count == 0
+
+
+async def test_queued_job_cannot_be_retried(session: AsyncSession) -> None:
+    queue = await create_queue(session)
+    job = await submit(session, queue)
+
+    with pytest.raises(ConflictError):
+        await JobService(session).retry(job.id)

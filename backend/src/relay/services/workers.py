@@ -2,7 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -246,6 +246,24 @@ class WorkerService:
         await self.session.refresh(worker)
         return worker
 
+    async def resume(self, worker_id: uuid.UUID) -> Worker:
+        worker = await self._lock(worker_id, with_queues=True)
+        now = await database_now(self.session)
+        if worker.status is not WorkerStatus.DRAINING:
+            raise InvalidWorkerTransitionError(
+                worker.id, worker.status.value, WorkerStatus.ONLINE.value
+            )
+        target = (
+            WorkerStatus.BUSY
+            if worker.active_jobs >= worker.max_concurrency
+            else WorkerStatus.ONLINE
+        )
+        apply_worker_status(worker, target, at=now)
+        worker.draining_requested = False
+        await self.session.commit()
+        await self.session.refresh(worker)
+        return worker
+
     async def deregister(self, worker_id: uuid.UUID) -> Worker:
         worker = await self._lock(worker_id, with_queues=True)
         now = await database_now(self.session)
@@ -284,12 +302,20 @@ class WorkerService:
         self,
         *,
         status: WorkerStatus | None = None,
+        search: str | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[Worker], int]:
         conditions = []
         if status is not None:
             conditions.append(Worker.status == status)
+        if search:
+            conditions.append(
+                or_(
+                    Worker.name.ilike(f"%{search}%"),
+                    Worker.hostname.ilike(f"%{search}%"),
+                )
+            )
         total = await self.session.scalar(
             select(func.count()).select_from(Worker).where(*conditions)
         )

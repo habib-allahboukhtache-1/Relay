@@ -21,11 +21,12 @@ OffsetParam = Annotated[int, Query(ge=0)]
 async def list_workers(
     session: SessionDep,
     status_filter: Annotated[WorkerStatus | None, Query(alias="status")] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
     limit: LimitParam = 20,
     offset: OffsetParam = 0,
 ) -> WorkerPage:
     workers, total = await WorkerService(session).list_workers(
-        status=status_filter, limit=limit, offset=offset
+        status=status_filter, search=q, limit=limit, offset=offset
     )
     return WorkerPage(
         items=[WorkerRead.model_validate(worker) for worker in workers],
@@ -45,6 +46,13 @@ async def get_worker(worker_id: uuid.UUID, session: SessionDep) -> WorkerRead:
 async def drain_worker(worker_id: uuid.UUID, session: SessionDep) -> WorkerRead:
     service = WorkerService(session)
     await service.request_drain(worker_id)
+    return WorkerRead.model_validate(await service.get(worker_id))
+
+
+@router.post("/{worker_id}/resume", response_model=WorkerRead)
+async def resume_worker(worker_id: uuid.UUID, session: SessionDep) -> WorkerRead:
+    service = WorkerService(session)
+    await service.resume(worker_id)
     return WorkerRead.model_validate(await service.get(worker_id))
 
 

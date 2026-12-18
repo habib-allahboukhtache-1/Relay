@@ -24,10 +24,14 @@ async def create_queue(body: QueueCreate, session: SessionDep) -> QueueRead:
 @router.get("", response_model=QueuePage)
 async def list_queues(
     session: SessionDep,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    is_active: Annotated[bool | None, Query()] = None,
     limit: LimitParam = 20,
     offset: OffsetParam = 0,
 ) -> QueuePage:
-    items, total = await QueueService(session).list_queues(limit=limit, offset=offset)
+    items, total = await QueueService(session).list_queues(
+        search=q, is_active=is_active, limit=limit, offset=offset
+    )
     return QueuePage(
         items=[QueueRead.model_validate(queue) for queue in items],
         total=total,

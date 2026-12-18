@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
@@ -42,6 +43,9 @@ async def list_jobs(
     status_filter: Annotated[JobStatus | None, Query(alias="status")] = None,
     queue_id: Annotated[uuid.UUID | None, Query()] = None,
     priority: Annotated[int | None, Query(ge=0, le=100)] = None,
+    worker_id: Annotated[uuid.UUID | None, Query()] = None,
+    created_after: Annotated[datetime | None, Query()] = None,
+    created_before: Annotated[datetime | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     order_by: Annotated[JobOrder, Query()] = JobOrder.CREATED_DESC,
     limit: LimitParam = 20,
@@ -51,6 +55,9 @@ async def list_jobs(
         status=status_filter,
         queue_id=queue_id,
         priority=priority,
+        worker_id=worker_id,
+        created_after=created_after,
+        created_before=created_before,
         search=q,
         limit=limit,
         offset=offset,
@@ -73,6 +80,12 @@ async def get_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
 @router.post("/{job_id}/cancel", response_model=JobRead)
 async def cancel_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
     job = await JobService(session).cancel(job_id)
+    return JobRead.model_validate(job)
+
+
+@router.post("/{job_id}/retry", response_model=JobRead)
+async def retry_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
+    job = await JobService(session).retry(job_id)
     return JobRead.model_validate(job)
 
 

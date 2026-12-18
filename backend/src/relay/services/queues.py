@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,12 +43,30 @@ class QueueService:
             raise NotFoundError(f"Queue {queue_id} was not found.")
         return queue
 
-    async def list_queues(self, *, limit: int = 20, offset: int = 0) -> tuple[list[Queue], int]:
-        total = await self.session.scalar(select(func.count()).select_from(Queue))
+    async def list_queues(
+        self,
+        *,
+        search: str | None = None,
+        is_active: bool | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[Queue], int]:
+        conditions: list[ColumnElement[bool]] = []
+        if search:
+            conditions.append(Queue.name.ilike(f"%{search}%"))
+        if is_active is not None:
+            conditions.append(Queue.is_active == is_active)
+        total = await self.session.scalar(
+            select(func.count()).select_from(Queue).where(*conditions)
+        )
         items = list(
             (
                 await self.session.scalars(
-                    select(Queue).order_by(Queue.name.asc()).limit(limit).offset(offset)
+                    select(Queue)
+                    .where(*conditions)
+                    .order_by(Queue.name.asc())
+                    .limit(limit)
+                    .offset(offset)
                 )
             ).all()
         )

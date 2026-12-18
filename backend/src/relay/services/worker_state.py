@@ -25,7 +25,14 @@ ALLOWED_WORKER_TRANSITIONS: Mapping[WorkerStatus, frozenset[WorkerStatus]] = Map
                 WorkerStatus.OFFLINE,
             }
         ),
-        WorkerStatus.DRAINING: frozenset({WorkerStatus.OFFLINE, WorkerStatus.UNHEALTHY}),
+        WorkerStatus.DRAINING: frozenset(
+            {
+                WorkerStatus.OFFLINE,
+                WorkerStatus.UNHEALTHY,
+                WorkerStatus.ONLINE,
+                WorkerStatus.BUSY,
+            }
+        ),
         WorkerStatus.UNHEALTHY: frozenset(
             {WorkerStatus.ONLINE, WorkerStatus.BUSY, WorkerStatus.OFFLINE}
         ),

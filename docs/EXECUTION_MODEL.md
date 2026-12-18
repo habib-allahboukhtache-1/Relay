@@ -173,3 +173,15 @@ These examples are development and test fixtures, not production engine behavior
 - Job payloads are untrusted data, not code.
 - Worker tokens are not passed to handlers.
 - Handlers should avoid logging sensitive payload fields.
+
+## Phase 4 reliability additions
+
+- A failed attempt is classified as retryable, permanent, timeout, worker loss, or cancellation.
+- Retryable failures move the job to `RETRY_WAIT` with `next_retry_at`; the retry scheduler returns it to `QUEUED`.
+- Permanent failures and exhausted retries create a dead-letter entry.
+- `attempt_number` is available in `TaskContext` and increments per claim.
+- `timeout_seconds` is enforced by the worker for awaitable handlers with `asyncio.wait_for`, and by the control plane through the assignment execution deadline.
+- Cancelling a running job sets `cancel_requested_at`. The heartbeat reports the assignment to the worker, which cancels the local task and reports cancellation.
+- Timeout and cancellation are cooperative: Python cannot forcibly stop arbitrary user code, especially synchronous blocking handlers or code that suppresses `CancelledError`. Stale reports are still fenced.
+
+Detailed behavior is in [RETRY_POLICIES.md](RETRY_POLICIES.md), [LEASES_AND_RECOVERY.md](LEASES_AND_RECOVERY.md), [FAILURE_CLASSIFICATION.md](FAILURE_CLASSIFICATION.md), [DEAD_LETTER_QUEUES.md](DEAD_LETTER_QUEUES.md), and [IDEMPOTENCY.md](IDEMPOTENCY.md).

@@ -2,7 +2,7 @@
 
 ## Status
 
-This document describes the target architecture and identifies which parts are implemented. Phase 1 established the foundation, Phase 2 implemented the durable core job engine, and Phase 3 implements the distributed worker system. Later-phase components are design commitments, not claims that functionality already exists. See [ENGINE.md](ENGINE.md), [WORKERS.md](WORKERS.md), [DISTRIBUTED_ARCHITECTURE.md](DISTRIBUTED_ARCHITECTURE.md), [EXECUTION_MODEL.md](EXECUTION_MODEL.md), [WORKER_PROTOCOL.md](WORKER_PROTOCOL.md), [DATA_MODEL.md](DATA_MODEL.md), and [API.md](API.md) for the implemented system.
+This document describes the target architecture and identifies which parts are implemented. Phase 1 established the foundation, Phase 2 implemented the durable core job engine, Phase 3 implemented the distributed worker system, and Phase 4 implements reliability and fault tolerance. Later-phase components are design commitments, not claims that functionality already exists. See [RELIABILITY.md](RELIABILITY.md), [ENGINE.md](ENGINE.md), [WORKERS.md](WORKERS.md), [DISTRIBUTED_ARCHITECTURE.md](DISTRIBUTED_ARCHITECTURE.md), [EXECUTION_MODEL.md](EXECUTION_MODEL.md), [WORKER_PROTOCOL.md](WORKER_PROTOCOL.md), [DATA_MODEL.md](DATA_MODEL.md), and [API.md](API.md) for the implemented system.
 
 ## System model
 

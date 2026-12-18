@@ -47,6 +47,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 4 — Reliability & Fault Tolerance
 
+**Status:** implemented.
+
 **Outcome:** controlled recovery from ordinary failures and worker loss.
 
 - Lease heartbeat and expiration handling.

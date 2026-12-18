@@ -2,22 +2,21 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 3: Distributed Worker System.** Retries, schedules, workflows, SDKs, and analytics are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 4: Reliability & Fault Tolerance.** Advanced scheduling, workflows, SDKs, and analytics are not implemented yet.
 
-## Phase 3 scope
+## Phase 4 scope
 
-- Independent worker processes with a reusable runtime and CLI.
-- Worker registration, hashed bearer-token authentication, and queue subscriptions.
-- Heartbeats, health states, capacity tracking, draining, and deregistration.
-- Atomic, concurrent-safe job claiming with PostgreSQL `FOR UPDATE SKIP LOCKED`.
-- Fenced execution assignments with ownership and lease validation.
-- An explicit task registry and execution context for registered handlers.
-- Result and failure reporting with execution metadata.
-- Multi-process integration tests against a real API and real workers.
-- Stale-worker and expired-assignment maintenance without retry or reassignment.
-- Worker management and assignment inspection APIs.
-
-Retries, backoff, dead-letter queues, full lease recovery, and running-job cancellation remain Phase 4 work.
+- Validated retry policies with fixed, exponential, and jittered delays.
+- Per-job and per-queue retry and timeout defaults.
+- `RETRY_WAIT` lifecycle state with a PostgreSQL-backed activation scheduler.
+- Cooperative execution timeouts and control-plane execution deadlines.
+- Lease recovery, worker-loss detection, and safe reassignment through retries.
+- Persistent attempt history with fenced ownership.
+- Dead-letter storage, inspection, requeue, and guarded discard.
+- Central failure classification and structured error records.
+- Idempotent job submission with `Idempotency-Key`.
+- Cooperative cancellation of running jobs through the worker protocol.
+- Recovery and retry maintenance services safe to repeat and run concurrently.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

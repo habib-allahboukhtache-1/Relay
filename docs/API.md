@@ -239,6 +239,25 @@ Allowed from `PENDING` or `QUEUED`. Returns the updated job with `cancelled_at`.
 - Terminal states return `409 invalid_job_transition`.
 - Unknown IDs return `404`.
 
+## Reliability
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/v1/recovery/summary` | Counts of retry-wait jobs, active/expired/overdue assignments, dead letters, unhealthy and offline workers. |
+| `GET` | `/api/v1/assignments` | Inspect assignments; filter by `status`, `worker_id`, `job_id`. |
+| `GET` | `/api/v1/retries` | List `RETRY_WAIT` jobs ordered by next activation. |
+| `GET` | `/api/v1/jobs/{job_id}/attempts` | Paginated attempt history. |
+| `GET` | `/api/v1/jobs/{job_id}/attempts/{attempt_id}` | Specific attempt with result, error, and metadata. |
+| `PATCH` | `/api/v1/jobs/{job_id}/retry-policy` | Replace retry policy while `PENDING`, `QUEUED`, or `RETRY_WAIT`. |
+| `GET` | `/api/v1/dead-letters` | Paginated dead letters; filter by `reason`. |
+| `GET` | `/api/v1/dead-letters/{id}` | Entry, original job, and attempts. |
+| `POST` | `/api/v1/dead-letters/{id}/requeue` | Create a linked new job. |
+| `POST` | `/api/v1/dead-letters/{id}/discard` | Permanently discard; requires `confirm: true`. |
+
+Submission accepts `Idempotency-Key`. A replay returns `200` with `Idempotent-Replayed: true`; a reused key with a different request returns `409 idempotency_key_conflict`.
+
+Cancelling a `PENDING`, `QUEUED`, or `RETRY_WAIT` job completes immediately. Cancelling a `RUNNING` job records `cancel_requested_at` and returns the still-running job; the worker is asked to stop cooperatively. See [IDEMPOTENCY.md](IDEMPOTENCY.md) and [RELIABILITY.md](RELIABILITY.md).
+
 ## Workers
 
 Worker protocol endpoints live under `/internal/v1` and are documented in [WORKER_PROTOCOL.md](WORKER_PROTOCOL.md). The following trusted-control-plane management endpoints are under `/api/v1/workers`.

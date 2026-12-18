@@ -399,3 +399,35 @@ This document is the decision log for Relay. Each entry records the context, dec
 **Decision.** Workflow versions are immutable JSON definitions. Executions create step execution rows and only create ordinary Relay jobs when steps are eligible. A reconciler synchronizes step state from job outcomes.
 
 **Consequences.** There is no second execution engine. Step uniqueness and one job per step prevent duplicate downstream creation. Pausing stops orchestration, not already-running worker tasks.
+
+## ADR-031 - API keys are hashed and scoped through one guard
+
+**Status:** Accepted
+
+**Decision.** External API keys use an `rk_` prefix, SHA-256 hashed storage, a display prefix, scopes, optional expiry, revocation, and rotation. One dependency on every public router derives the required scope from method and resource prefix.
+
+**Consequences.** Raw keys exist only at creation/rotation. Worker bearer tokens remain a separate namespace. Development mode can bypass authentication explicitly; invalid supplied keys are still rejected.
+
+## ADR-032 - Webhooks use a transactional outbox
+
+**Status:** Accepted
+
+**Decision.** Event emission inserts delivery rows in the same transaction as the domain change. A maintenance dispatcher claims deliveries with conditional updates, sends signed HTTP outside the transaction, and records success or retry state.
+
+**Consequences.** Webhook outages cannot block job execution. Stable event IDs support receiver deduplication. Destinations are SSRF-validated at registration and delivery, redirects are disabled, and secret rotation keeps the previous signature valid for 24 hours.
+
+## ADR-033 - Rate limiting is Redis-backed and fails open
+
+**Status:** Accepted
+
+**Decision.** Apply a fixed one-minute window per API key (or IP in development) only to `/api/v1`. Return standard headers and `Retry-After` on `429`.
+
+**Consequences.** Worker traffic is isolated from developer limits. Redis failure allows traffic rather than taking down the control plane; this trade-off is documented.
+
+## ADR-034 - SDKs are local typed packages
+
+**Status:** Accepted
+
+**Decision.** Ship `relay-sdk` (Python) and `@relay/sdk` (TypeScript) with typed models, resource clients, pagination helpers, error hierarchies, and retry rules limited to safe requests. The Python async facade currently delegates network I/O to worker threads.
+
+**Consequences.** Both packages build and test locally but are not published. No registry ownership or release credentials are claimed.

@@ -266,3 +266,104 @@ This document is the decision log for Relay. Each entry records the context, dec
 - Pages are simple and inspectable.
 - Deep offsets and concurrent writes can shift results.
 - Phase 9 may add cursor pagination for the dispatch hot path.
+
+## ADR-020 - Worker authentication uses one-time hashed bearer tokens
+
+**Status:** Accepted
+
+**Context.** Workers need a credential that does not expose a shared global secret and does not leave raw secrets at rest.
+
+**Decision.** Registration issues a random per-worker token. Only its SHA-256 hash is stored. Every protocol request except registration presents it as a bearer credential. Re-registration of an eligible offline worker rotates the token.
+
+**Consequences.**
+
+- Tokens are shown once and never logged.
+- A restarted worker must register again.
+- Token revocation is implicit in going offline or being replaced.
+- TLS remains a deployment requirement before untrusted-network exposure.
+
+## ADR-021 - Assignments are fenced and unique while active
+
+**Status:** Accepted
+
+**Context.** A worker can stall, lose connectivity, or continue running after its lease expires. Application checks alone cannot prevent a late worker from overwriting newer state.
+
+**Decision.** Every claim creates an assignment with a UUID fencing token and lease. A partial unique index permits one ACTIVE assignment per job. Reports must match worker, assignment, ACTIVE status, and fencing token.
+
+**Consequences.**
+
+- Late and duplicate reports are rejected.
+- Relay state is protected even when a stale worker keeps executing.
+- External side effects still require idempotent handlers.
+- Attempt history is preserved instead of overwriting a single ownership field.
+
+## ADR-022 - Claiming uses row locks with SKIP LOCKED
+
+**Status:** Accepted
+
+**Context.** Multiple workers must claim concurrently without taking the same job or blocking each other on unrelated jobs.
+
+**Decision.** Lock the worker row for capacity, then select one queued job ordered by priority and FIFO with `FOR UPDATE SKIP LOCKED`. Create the assignment and transition the job in the same transaction.
+
+**Consequences.**
+
+- Different workers claim different jobs concurrently.
+- A worker's claims serialize on its own capacity row.
+- PostgreSQL remains the dispatch bottleneck until measurements justify acceleration.
+- Strict global FIFO is not promised.
+
+## ADR-023 - Worker statuses and heartbeat thresholds are distinct
+
+**Status:** Accepted
+
+**Context.** A single timeout conflates temporary network delay with a dead worker.
+
+**Decision.** Use STARTING, ONLINE, BUSY, DRAINING, UNHEALTHY, and OFFLINE. UNHEALTHY means heartbeats are late but the worker may recover. OFFLINE means the token is no longer accepted. Defaults are 10-second heartbeats, 30-second unhealthy threshold, and 90-second offline threshold. Assignments carry a 60-second lease renewed by heartbeat.
+
+**Consequences.**
+
+- Recovering a delayed worker does not require re-registration.
+- Offline workers require a new registration.
+- Configuration validation prevents inverted thresholds.
+
+## ADR-024 - Expired assignments fail terminally in Phase 3
+
+**Status:** Accepted
+
+**Context.** Stale workers must not retain jobs indefinitely, but retry policy and reassignment belong to Phase 4.
+
+**Decision.** When a lease expires, the maintenance loop marks the assignment EXPIRED, fails the RUNNING job with `assignment_expired`, and releases capacity. It does not requeue the job.
+
+**Consequences.**
+
+- The system never reports a stale job as running forever.
+- A worker crash currently loses the job until Phase 4 adds retry or redelivery.
+- Phase 4 can replace the terminal outcome without changing ownership or fencing rules.
+
+## ADR-025 - Task execution is an explicit allow-list
+
+**Status:** Accepted
+
+**Context.** Task payloads are untrusted input and must never select arbitrary code.
+
+**Decision.** Workers build a TaskRegistry at startup. Only registered task type strings can execute. The context offers Pydantic payload validation, and results are checked for JSON compatibility and size before reporting.
+
+**Consequences.**
+
+- Payloads cannot import modules or invoke arbitrary callables.
+- Workers must be deployed with the handlers they intend to run.
+- Unknown task types produce an observable `handler_not_found` failure.
+
+## ADR-026 - Polling is the Phase 3 dispatch transport
+
+**Status:** Accepted
+
+**Context.** Redis hints could reduce claim latency but add failure modes before dispatch throughput is a measured problem.
+
+**Decision.** Workers poll the claim endpoint with a configurable interval. Redis remains disposable acceleration and is not part of claim correctness.
+
+**Consequences.**
+
+- No notification loss can cause a missed claim.
+- Idle workers create predictable polling load.
+- Redis push or long polling can be evaluated in Phase 9 with measurements.

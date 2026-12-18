@@ -1,0 +1,118 @@
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from relay.models.job import Job
+from relay.models.job_status import JobStatus
+from relay.models.queue import Queue
+from relay.schemas.jobs import JobOrder
+from relay.schemas.queues import QueueCreate, QueueStats, QueueUpdate
+from relay.services.errors import NotFoundError, QueueNameConflictError
+from relay.services.jobs import JobService
+
+
+class QueueService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def create(self, data: QueueCreate) -> Queue:
+        queue = Queue(
+            name=data.name,
+            description=data.description,
+            default_priority=data.default_priority,
+        )
+        self.session.add(queue)
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise QueueNameConflictError(f"Queue '{data.name}' already exists.") from exc
+        await self.session.refresh(queue)
+        return queue
+
+    async def get(self, queue_id: uuid.UUID) -> Queue:
+        queue = await self.session.get(Queue, queue_id)
+        if queue is None:
+            raise NotFoundError(f"Queue {queue_id} was not found.")
+        return queue
+
+    async def list_queues(self, *, limit: int = 20, offset: int = 0) -> tuple[list[Queue], int]:
+        total = await self.session.scalar(select(func.count()).select_from(Queue))
+        items = list(
+            (
+                await self.session.scalars(
+                    select(Queue).order_by(Queue.name.asc()).limit(limit).offset(offset)
+                )
+            ).all()
+        )
+        return items, total or 0
+
+    async def update(self, queue_id: uuid.UUID, data: QueueUpdate) -> Queue:
+        queue = await self.session.get(Queue, queue_id, with_for_update=True)
+        if queue is None:
+            raise NotFoundError(f"Queue {queue_id} was not found.")
+
+        changes = data.model_dump(exclude_unset=True)
+        for field, value in changes.items():
+            setattr(queue, field, value)
+
+        try:
+            await self.session.commit()
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise QueueNameConflictError("A queue with that name already exists.") from exc
+        await self.session.refresh(queue)
+        return queue
+
+    async def set_active(self, queue_id: uuid.UUID, *, active: bool) -> Queue:
+        queue = await self.session.get(Queue, queue_id, with_for_update=True)
+        if queue is None:
+            raise NotFoundError(f"Queue {queue_id} was not found.")
+        queue.is_active = active
+        await self.session.commit()
+        await self.session.refresh(queue)
+        return queue
+
+    async def stats(self, queue_id: uuid.UUID) -> QueueStats:
+        queue = await self.get(queue_id)
+        rows = (
+            await self.session.execute(
+                select(Job.status, func.count())
+                .where(Job.queue_id == queue_id)
+                .group_by(Job.status)
+            )
+        ).all()
+        counts = {status: 0 for status in JobStatus}
+        for status, count in rows:
+            counts[status] = count
+        return QueueStats(
+            queue_id=queue.id,
+            name=queue.name,
+            is_active=queue.is_active,
+            total_jobs=sum(counts.values()),
+            counts=counts,
+        )
+
+    async def list_jobs(
+        self,
+        queue_id: uuid.UUID,
+        *,
+        status: JobStatus | None = None,
+        priority: int | None = None,
+        search: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+        order: JobOrder = JobOrder.PRIORITY,
+    ) -> tuple[list[Job], int]:
+        await self.get(queue_id)
+        return await JobService(self.session).list_jobs(
+            status=status,
+            queue_id=queue_id,
+            priority=priority,
+            search=search,
+            limit=limit,
+            offset=offset,
+            order=order,
+        )

@@ -20,6 +20,7 @@ from relay.db.base import Base, TimestampMixin
 from relay.models.job_status import JobStatus
 
 if TYPE_CHECKING:
+    from relay.models.assignment import JobAssignment
     from relay.models.queue import Queue
 
 
@@ -96,3 +97,4 @@ class Job(TimestampMixin, Base):
     failure_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     queue: Mapped["Queue"] = relationship(back_populates="jobs", lazy="raise")
+    assignments: Mapped[list["JobAssignment"]] = relationship(back_populates="job", lazy="raise")

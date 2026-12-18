@@ -15,6 +15,7 @@ from relay.models.job import Job
 from relay.models.queue import Queue
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
+from relay.observability.metrics import record_worker_registration
 from relay.schemas.workers import WorkerHeartbeat, WorkerRegister
 from relay.services.clock import database_now
 from relay.services.errors import (
@@ -135,6 +136,7 @@ class WorkerService:
                     "supported_queues": data.supported_queues,
                 },
             )
+            record_worker_registration()
             await self.session.commit()
         except IntegrityError as exc:
             await self.session.rollback()

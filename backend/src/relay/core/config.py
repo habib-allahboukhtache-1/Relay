@@ -11,6 +11,10 @@ class Settings(BaseSettings):
 
     env: str = "development"
     port: int = 8000
+    log_level: str = "INFO"
+    log_format: str = "json"
+    metrics_token: str | None = None
+    dependency_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30)
     database_url: str = "postgresql+asyncpg://relay:relay_secret@localhost:5432/relay"
     redis_url: str = "redis://:relay_redis_secret@localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
@@ -26,6 +30,11 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = Field(default=600, ge=1, le=100_000)
     webhook_allow_private_networks: bool = False
     webhook_dispatch_interval_seconds: int = Field(default=5, ge=1, le=300)
+    job_log_retention_days: int = Field(default=30, ge=1, le=3650)
+    trace_retention_days: int = Field(default=7, ge=1, le=365)
+    api_rollup_retention_days: int = Field(default=90, ge=1, le=3650)
+    webhook_delivery_retention_days: int = Field(default=30, ge=1, le=3650)
+    alert_history_retention_days: int = Field(default=180, ge=1, le=3650)
 
     @model_validator(mode="after")
     def worker_timings_are_ordered(self) -> "Settings":

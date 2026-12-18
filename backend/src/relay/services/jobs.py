@@ -13,6 +13,7 @@ from relay.domain.retry import RetryPolicy
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
+from relay.observability.metrics import record_job_submitted
 from relay.schemas.jobs import JobCreate, JobOrder
 from relay.services.clock import database_now
 from relay.services.errors import (
@@ -124,6 +125,7 @@ class JobService:
                     "status": job.status.value,
                 },
             )
+            record_job_submitted(queue.name, job.task_type)
             await self.session.commit()
         except IntegrityError:
             await self.session.rollback()

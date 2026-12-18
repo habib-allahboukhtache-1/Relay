@@ -5,6 +5,18 @@ from relay.models.dead_letter import DeadLetterEntry
 from relay.models.dependency import DependencyCondition, DependencyState, JobDependency
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
+from relay.models.observability import (
+    AlertInstance,
+    AlertNotification,
+    AlertNotificationStatus,
+    AlertRule,
+    AlertSeverity,
+    AlertState,
+    ApiRequestRollup,
+    JobLogEntry,
+    ServiceHeartbeat,
+    TraceSpan,
+)
 from relay.models.queue import Queue
 from relay.models.schedule import (
     MisfirePolicy,
@@ -28,7 +40,14 @@ from relay.models.workflow import (
 )
 
 __all__ = [
+    "AlertInstance",
+    "AlertNotification",
+    "AlertNotificationStatus",
+    "AlertRule",
+    "AlertSeverity",
+    "AlertState",
     "ApiKey",
+    "ApiRequestRollup",
     "AssignmentStatus",
     "DeadLetterEntry",
     "DependencyCondition",
@@ -37,6 +56,7 @@ __all__ = [
     "Job",
     "JobAssignment",
     "JobDependency",
+    "JobLogEntry",
     "JobStatus",
     "MisfirePolicy",
     "Queue",
@@ -44,7 +64,9 @@ __all__ = [
     "ScheduleExecution",
     "ScheduleExecutionStatus",
     "ScheduleKind",
+    "ServiceHeartbeat",
     "StepExecutionStatus",
+    "TraceSpan",
     "WebhookDelivery",
     "WebhookDeliveryStatus",
     "WebhookEndpoint",

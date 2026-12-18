@@ -13,6 +13,14 @@ from relay.models.job_status import JobStatus
 from relay.models.queue import Queue
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
+from relay.observability.metrics import (
+    record_job_cancelled,
+    record_job_completed,
+    record_job_dead_lettered,
+    record_job_failed,
+    record_job_retried,
+    record_job_started,
+)
 from relay.schemas.assignments import (
     AssignmentCancellation,
     AssignmentComplete,
@@ -29,6 +37,7 @@ from relay.services.errors import (
     WorkerNotEligibleError,
 )
 from relay.services.failures import FailureCategory, FailureRecord
+from relay.services.job_logs import JobLogService
 from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
 from relay.services.state import apply_transition
@@ -108,6 +117,32 @@ class AssignmentService:
         if worker.active_jobs >= worker.max_concurrency and worker.status is WorkerStatus.ONLINE:
             apply_worker_status(worker, WorkerStatus.BUSY, at=now)
 
+        await emit_webhook(
+            self.session,
+            "job.started",
+            {
+                "job_id": str(job.id),
+                "assignment_id": str(assignment.id),
+                "worker_id": str(worker.id),
+                "attempt_number": assignment.attempt_number,
+            },
+        )
+        record_job_started(
+            await self._queue_name(job.queue_id),
+            job.task_type,
+            (now - job.created_at).total_seconds(),
+        )
+        JobLogService(self.session).record_system(
+            job_id=job.id,
+            assignment_id=assignment.id,
+            worker_id=worker.id,
+            level="INFO",
+            message="Job claimed",
+            context={
+                "attempt_number": assignment.attempt_number,
+                "worker_name": worker.name,
+            },
+        )
         await self.session.commit()
         await self.session.refresh(assignment)
         await self.session.refresh(job)
@@ -147,6 +182,19 @@ class AssignmentService:
                 "attempt_number": assignment.attempt_number,
                 "duration_ms": assignment.duration_ms,
             },
+        )
+        record_job_completed(
+            await self._queue_name(job.queue_id),
+            job.task_type,
+            (assignment.duration_ms or 0) / 1000,
+        )
+        JobLogService(self.session).record_system(
+            job_id=job.id,
+            assignment_id=assignment.id,
+            worker_id=worker.id,
+            level="INFO",
+            message="Attempt completed",
+            context={"attempt_number": assignment.attempt_number},
         )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
@@ -215,6 +263,32 @@ class AssignmentService:
                     "failure_reason": job.failure_reason,
                 },
             )
+        queue_name = await self._queue_name(job.queue_id)
+        record_job_failed(
+            queue_name,
+            job.task_type,
+            assignment.error_category or "UNKNOWN",
+            (assignment.duration_ms or 0) / 1000,
+        )
+        if job.status is JobStatus.RETRY_WAIT:
+            record_job_retried(queue_name, job.task_type)
+        elif job.status is JobStatus.FAILED:
+            record_job_dead_lettered(queue_name, job.failure_reason or "unknown")
+        elif job.status is JobStatus.CANCELLED:
+            record_job_cancelled(queue_name)
+        JobLogService(self.session).record_system(
+            job_id=job.id,
+            assignment_id=assignment.id,
+            worker_id=worker.id,
+            level="ERROR" if job.status is JobStatus.FAILED else "WARNING",
+            message=f"Attempt failed: {job.failure_reason or data.code}",
+            context={
+                "attempt_number": assignment.attempt_number,
+                "resulting_job_status": job.status.value,
+                "error_category": assignment.error_category,
+                "retry_at": job.next_retry_at.isoformat() if job.next_retry_at else None,
+            },
+        )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
         await self.session.commit()
@@ -248,6 +322,15 @@ class AssignmentService:
                 "worker_id": str(worker.id),
                 "attempt_number": assignment.attempt_number,
             },
+        )
+        record_job_cancelled(await self._queue_name(job.queue_id))
+        JobLogService(self.session).record_system(
+            job_id=job.id,
+            assignment_id=assignment.id,
+            worker_id=worker.id,
+            level="WARNING",
+            message="Job cancelled by worker report",
+            context={"attempt_number": assignment.attempt_number},
         )
         await handle_job_terminal(self.session, job, now=now)
         self._release_capacity(worker, at=now)
@@ -357,6 +440,10 @@ class AssignmentService:
         if assignment is None:
             raise AssignmentNotFoundError(f"Assignment {assignment_id} was not found.")
         return assignment
+
+    async def _queue_name(self, queue_id: uuid.UUID) -> str:
+        name = await self.session.scalar(select(Queue.name).where(Queue.id == queue_id))
+        return name or "unknown"
 
     async def _lock_worker(self, worker_id: uuid.UUID) -> Worker:
         worker = await self.session.scalar(

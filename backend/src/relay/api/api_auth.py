@@ -75,6 +75,10 @@ def required_scope(method: str, path: str) -> Scope:
         return Scope.API_KEYS_MANAGE
     if path.startswith("/api/v1/webhooks"):
         return Scope.WEBHOOKS_MANAGE
+    if path.startswith(("/api/v1/alert-rules", "/api/v1/alerts")):
+        return Scope.OBSERVABILITY_READ if read else Scope.ALERTS_MANAGE
+    if path.startswith(("/api/v1/logs", "/api/v1/traces", "/api/v1/observability")):
+        return Scope.OBSERVABILITY_READ
     if path.startswith("/api/v1/queues"):
         return Scope.QUEUES_READ if read else Scope.QUEUES_WRITE
     if path.startswith("/api/v1/workers"):

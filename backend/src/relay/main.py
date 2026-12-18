@@ -8,6 +8,7 @@ import structlog
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from opentelemetry.trace import SpanKind, Status, StatusCode
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from relay import __version__
@@ -19,6 +20,7 @@ from relay.api.errors import (
     validation_exception_handler,
 )
 from relay.api.routes import (
+    alerts,
     api_keys,
     dead_letters,
     dependencies,
@@ -26,6 +28,8 @@ from relay.api.routes import (
     internal_jobs,
     internal_workers,
     jobs,
+    logs,
+    observability,
     queues,
     reliability,
     schedules,
@@ -37,22 +41,48 @@ from relay.core.config import settings
 from relay.core.logging import configure_logging
 from relay.db.session import engine
 from relay.infrastructure.redis import redis_client
+from relay.observability.metrics import (
+    event_loop_lag_loop,
+    record_api_request,
+    render_metrics,
+)
+from relay.observability.rollups import buffer_api_request
+from relay.observability.tracing import (
+    current_trace_id,
+    extract_trace_context,
+    get_tracer,
+    record_span_exception,
+    setup_tracing,
+)
 from relay.reaper import worker_reaper_loop
 from relay.services.errors import DomainError
+from relay.services.traces import run_span_writer
 
-configure_logging()
+configure_logging(
+    settings.log_level,
+    service_name="relay-api",
+    json_output=settings.log_format != "console",
+)
+setup_tracing("relay-api")
 logger = structlog.get_logger()
+tracer = get_tracer("relay-api")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("relay_api_starting", env=settings.env)
-    reaper = asyncio.create_task(worker_reaper_loop())
+    tasks = [
+        asyncio.create_task(worker_reaper_loop(), name="maintenance"),
+        asyncio.create_task(run_span_writer(), name="span-writer"),
+        asyncio.create_task(event_loop_lag_loop(), name="event-loop-lag"),
+    ]
     yield
     logger.info("relay_api_shutting_down")
-    reaper.cancel()
-    with suppress(asyncio.CancelledError):
-        await reaper
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        with suppress(asyncio.CancelledError):
+            await task
     await engine.dispose()
     await redis_client.close()
 
@@ -80,6 +110,7 @@ app = FastAPI(
         {"name": "reliability", "description": "Recovery inspection and retry listings."},
         {"name": "api-keys", "description": "Developer API key lifecycle."},
         {"name": "webhooks", "description": "Event subscription and delivery history."},
+        {"name": "observability", "description": "Metrics, logs, traces, alerts, and health."},
         {
             "name": "internal-workers",
             "description": "Worker registration, heartbeat, drain, and shutdown.",
@@ -115,27 +146,86 @@ def _request_id(request: Request) -> str:
 
 
 @app.middleware("http")
-async def request_logging_middleware(
+async def request_telemetry_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
+    if request.url.path == "/metrics":
+        return await call_next(request)
+
     request_id = _request_id(request)
     request.state.request_id = request_id
-    start_time = time.perf_counter()
+    started = time.perf_counter()
+    carrier = {key.lower(): value for key, value in request.headers.items()}
+    parent_context = extract_trace_context(carrier)
 
-    response = await call_next(request)
-    process_time = (time.perf_counter() - start_time) * 1000
+    with tracer.start_as_current_span(
+        f"{request.method} {request.url.path}",
+        context=parent_context,
+        kind=SpanKind.SERVER,
+        attributes={
+            "http.request.method": request.method,
+            "url.path": request.url.path,
+            "relay.request_id": request_id,
+        },
+    ) as span:
+        trace_id = current_trace_id()
+        request.state.trace_id = trace_id
+        structlog.contextvars.bind_contextvars(
+            request_id=request_id,
+            trace_id=trace_id,
+            component="api",
+        )
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            record_span_exception(exc)
+            logger.exception("http_request_failed", method=request.method, path=request.url.path)
+            structlog.contextvars.clear_contextvars()
+            raise
 
-    response.headers["X-Request-ID"] = request_id
+        duration_seconds = time.perf_counter() - started
+        route = request.scope.get("route")
+        path_template = getattr(route, "path", None) or "unmatched"
+        span.set_attribute("http.response.status_code", response.status_code)
+        if response.status_code >= 500:
+            span.set_status(status=Status(StatusCode.ERROR))
+        response.headers["X-Request-ID"] = request_id
+        if trace_id:
+            response.headers["X-Trace-ID"] = trace_id
 
-    logger.info(
-        "http_request",
-        method=request.method,
-        path=request.url.path,
-        status_code=response.status_code,
-        duration_ms=round(process_time, 2),
-        request_id=request_id,
-    )
-    return response
+        record_api_request(
+            request.method,
+            path_template,
+            response.status_code,
+            duration_seconds,
+        )
+        buffer_api_request(
+            request.method,
+            path_template,
+            response.status_code,
+            duration_seconds,
+        )
+        logger.info(
+            "http_request",
+            method=request.method,
+            path=request.url.path,
+            route=path_template,
+            status_code=response.status_code,
+            duration_ms=round(duration_seconds * 1000, 2),
+        )
+        structlog.contextvars.clear_contextvars()
+        return response
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics(request: Request) -> Response:
+    if (
+        settings.metrics_token
+        and request.headers.get("Authorization") != f"Bearer {settings.metrics_token}"
+    ):
+        return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    content, media_type = render_metrics()
+    return Response(content=content, media_type=media_type)
 
 
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
@@ -154,5 +244,8 @@ app.include_router(dependencies.router, dependencies=[Depends(api_guard)])
 app.include_router(workflows.router, dependencies=[Depends(api_guard)])
 app.include_router(api_keys.router, dependencies=[Depends(api_guard)])
 app.include_router(webhooks.router, dependencies=[Depends(api_guard)])
+app.include_router(logs.router, dependencies=[Depends(api_guard)])
+app.include_router(observability.router, dependencies=[Depends(api_guard)])
+app.include_router(alerts.router, dependencies=[Depends(api_guard)])
 app.include_router(internal_workers.router)
 app.include_router(internal_jobs.router)

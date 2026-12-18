@@ -9,9 +9,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import structlog
+from opentelemetry.trace import SpanKind
 from pydantic import ValidationError
 
 from relay import __version__
+from relay.observability.tracing import start_span
 from relay.schemas.assignments import (
     AssignmentCancellation,
     AssignmentComplete,
@@ -156,7 +158,7 @@ class WorkerRuntime:
                 await asyncio.sleep(self.config.poll_interval)
                 continue
 
-            task = asyncio.create_task(self._execute(claimed), name=f"job-{claimed.job.id}")
+            task = asyncio.create_task(self._traced_execute(claimed), name=f"job-{claimed.job.id}")
             self._active[claimed.assignment_id] = task
 
             def discard(
@@ -173,6 +175,20 @@ class WorkerRuntime:
                 task_type=claimed.job.task_type,
                 priority=claimed.job.priority,
             )
+
+    async def _traced_execute(self, claimed: ClaimedJob) -> None:
+        with start_span(
+            "worker.execute",
+            kind=SpanKind.CONSUMER,
+            attributes={
+                "relay.component": "worker",
+                "relay.job_id": str(claimed.job.id),
+                "relay.assignment_id": str(claimed.assignment_id),
+                "relay.task_type": claimed.job.task_type,
+                "relay.attempt_number": claimed.job.attempt_count,
+            },
+        ):
+            await self._execute(claimed)
 
     async def _execute(self, claimed: ClaimedJob) -> None:
         job = claimed.job
@@ -208,6 +224,7 @@ class WorkerRuntime:
                     outcome = await outcome
             self._ensure_reportable_result(outcome)
             duration_ms = round((time.perf_counter() - started) * 1000, 2)
+            await self._send_logs(claimed, context.logs)
             await self.client.complete(
                 claimed.assignment_id,
                 AssignmentComplete(
@@ -227,6 +244,7 @@ class WorkerRuntime:
                     retryable=exc.retryable is True,
                     details=exc.details,
                 ),
+                logs=context.logs,
             )
         except ValidationError as exc:
             await self._report_failure(
@@ -249,24 +267,31 @@ class WorkerRuntime:
                         ]
                     },
                 ),
+                logs=context.logs,
             )
         except TimeoutError:
-            await self._report_failure(claimed, started, classify_exception(TimeoutError()))
+            await self._report_failure(
+                claimed, started, classify_exception(TimeoutError()), logs=context.logs
+            )
         except asyncio.CancelledError:
             if claimed.assignment_id in self._cancel_requested:
-                await self._report_cancelled(claimed, started)
+                await self._report_cancelled(claimed, started, logs=context.logs)
                 return
             raise
         except Exception as exc:
             bound_logger.exception("job_handler_crashed")
-            await self._report_failure(claimed, started, classify_exception(exc))
+            await self._report_failure(claimed, started, classify_exception(exc), logs=context.logs)
 
     async def _report_failure(
         self,
         claimed: ClaimedJob,
         started: float,
         failure: FailureRecord,
+        *,
+        logs: list[dict[str, Any]] | None = None,
     ) -> None:
+        if logs:
+            await self._send_logs(claimed, logs)
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
         try:
             await self.client.fail(
@@ -301,7 +326,15 @@ class WorkerRuntime:
                 assignment_id=str(claimed.assignment_id),
             )
 
-    async def _report_cancelled(self, claimed: ClaimedJob, started: float) -> None:
+    async def _report_cancelled(
+        self,
+        claimed: ClaimedJob,
+        started: float,
+        *,
+        logs: list[dict[str, Any]] | None = None,
+    ) -> None:
+        if logs:
+            await self._send_logs(claimed, logs)
         duration_ms = round((time.perf_counter() - started) * 1000, 2)
         try:
             await self.client.cancel_assignment(
@@ -325,6 +358,23 @@ class WorkerRuntime:
         except Exception:
             logger.exception(
                 "job_cancellation_report_error",
+                assignment_id=str(claimed.assignment_id),
+            )
+
+    async def _send_logs(self, claimed: ClaimedJob, logs: list[dict[str, Any]]) -> None:
+        if not logs:
+            return
+        try:
+            await self.client.report_logs(claimed.assignment_id, logs)
+        except WorkerAPIError as exc:
+            logger.warning(
+                "job_logs_rejected",
+                assignment_id=str(claimed.assignment_id),
+                error=str(exc),
+            )
+        except Exception:
+            logger.exception(
+                "job_logs_report_error",
                 assignment_id=str(claimed.assignment_id),
             )
 

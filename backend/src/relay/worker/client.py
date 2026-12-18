@@ -3,6 +3,7 @@ from typing import Any
 
 import httpx
 
+from relay.observability.tracing import inject_trace_context
 from relay.schemas.assignments import (
     AssignmentCancellation,
     AssignmentComplete,
@@ -49,13 +50,14 @@ class WorkerAPIClient:
         response = await self._client.post(
             "/internal/v1/workers/register",
             json=data.model_dump(mode="json"),
+            headers=inject_trace_context({}),
         )
         registration = WorkerRegistration.model_validate(self._body(response))
         self._token = registration.token
         return registration
 
     async def me(self) -> WorkerRead:
-        response = await self._client.get("/internal/v1/workers/me", headers=self._auth_headers())
+        response = await self._client.get("/internal/v1/workers/me", headers=self._headers())
         return WorkerRead.model_validate(self._body(response))
 
     async def heartbeat(
@@ -65,12 +67,12 @@ class WorkerAPIClient:
         response = await self._client.post(
             "/internal/v1/workers/heartbeat",
             json=body.model_dump(mode="json"),
-            headers=self._auth_headers(),
+            headers=self._headers(),
         )
         return WorkerHeartbeatResponse.model_validate(self._body(response))
 
     async def claim(self) -> ClaimedJob | None:
-        response = await self._client.post("/internal/v1/jobs/claim", headers=self._auth_headers())
+        response = await self._client.post("/internal/v1/jobs/claim", headers=self._headers())
         if response.status_code == httpx.codes.NO_CONTENT:
             return None
         return ClaimedJob.model_validate(self._body(response))
@@ -81,7 +83,7 @@ class WorkerAPIClient:
         response = await self._client.post(
             f"/internal/v1/assignments/{assignment_id}/complete",
             json=data.model_dump(mode="json"),
-            headers=self._auth_headers(),
+            headers=self._headers(),
         )
         return ReportedExecution.model_validate(self._body(response))
 
@@ -89,7 +91,7 @@ class WorkerAPIClient:
         response = await self._client.post(
             f"/internal/v1/assignments/{assignment_id}/fail",
             json=data.model_dump(mode="json"),
-            headers=self._auth_headers(),
+            headers=self._headers(),
         )
         return ReportedExecution.model_validate(self._body(response))
 
@@ -99,26 +101,33 @@ class WorkerAPIClient:
         response = await self._client.post(
             f"/internal/v1/assignments/{assignment_id}/cancel",
             json=data.model_dump(mode="json"),
-            headers=self._auth_headers(),
+            headers=self._headers(),
         )
         return ReportedExecution.model_validate(self._body(response))
 
-    async def drain(self) -> WorkerRead:
+    async def report_logs(self, assignment_id: uuid.UUID, entries: list[dict[str, Any]]) -> None:
         response = await self._client.post(
-            "/internal/v1/workers/drain", headers=self._auth_headers()
+            f"/internal/v1/assignments/{assignment_id}/logs",
+            json={"entries": entries},
+            headers=self._headers(),
         )
+        self._body(response)
+
+    async def drain(self) -> WorkerRead:
+        response = await self._client.post("/internal/v1/workers/drain", headers=self._headers())
         return WorkerRead.model_validate(self._body(response))
 
     async def deregister(self) -> WorkerRead:
         response = await self._client.post(
-            "/internal/v1/workers/deregister", headers=self._auth_headers()
+            "/internal/v1/workers/deregister", headers=self._headers()
         )
         return WorkerRead.model_validate(self._body(response))
 
-    def _auth_headers(self) -> dict[str, str]:
-        if self._token is None:
-            raise RuntimeError("The worker has not registered yet.")
-        return {"Authorization": f"Bearer {self._token}"}
+    def _headers(self) -> dict[str, str]:
+        headers = inject_trace_context({})
+        if self._token is not None:
+            headers["Authorization"] = f"Bearer {self._token}"
+        return headers
 
     def _body(self, response: httpx.Response) -> Any:
         if response.is_success:

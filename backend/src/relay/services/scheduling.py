@@ -1,3 +1,4 @@
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -24,6 +25,10 @@ from relay.models.schedule import (
     ScheduleExecution,
     ScheduleExecutionStatus,
     ScheduleKind,
+)
+from relay.observability.metrics import (
+    record_schedule_occurrence,
+    record_scheduler_duration,
 )
 from relay.schemas.jobs import JobCreate
 from relay.schemas.schedules import ScheduleCreate, ScheduleUpdate
@@ -306,6 +311,7 @@ class ScheduleRunner:
         self.session = session
 
     async def run_due(self, *, limit: int = 50) -> ScheduleRunSummary:
+        started = time.perf_counter()
         now = await database_now(self.session)
         due_ids = list(
             (
@@ -334,6 +340,7 @@ class ScheduleRunner:
             summary.schedules_processed += 1
             summary.jobs_created += created
             summary.occurrences_skipped += skipped
+        record_scheduler_duration(time.perf_counter() - started)
         return summary
 
     async def _process(self, schedule_id: uuid.UUID) -> tuple[int, int]:
@@ -479,6 +486,7 @@ class ScheduleRunner:
                 "misfired": misfired,
             },
         )
+        record_schedule_occurrence("CREATED")
         return job
 
     def _record_skipped(
@@ -499,6 +507,7 @@ class ScheduleRunner:
                 missed_count=missed_count,
             )
         )
+        record_schedule_occurrence("SKIPPED")
 
 
 class SchedulerService:

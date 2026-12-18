@@ -4,6 +4,7 @@ from fastapi import APIRouter, Response, status
 
 from relay.api.deps import SessionDep
 from relay.api.worker_auth import WorkerDep
+from relay.models.assignment import JobAssignment
 from relay.schemas.assignments import (
     AssignmentCancellation,
     AssignmentComplete,
@@ -13,7 +14,10 @@ from relay.schemas.assignments import (
     ReportedExecution,
 )
 from relay.schemas.jobs import JobRead
+from relay.schemas.logs import TaskLogBatch
 from relay.services.assignments import AssignmentService
+from relay.services.errors import AssignmentNotFoundError, AssignmentOwnershipError
+from relay.services.job_logs import JobLogService
 
 router = APIRouter(prefix="/internal/v1", tags=["internal-jobs"])
 
@@ -85,3 +89,24 @@ async def cancel_assignment(
         assignment=AssignmentRead.model_validate(assignment),
         job=JobRead.model_validate(job),
     )
+
+
+@router.post("/assignments/{assignment_id}/logs")
+async def report_assignment_logs(
+    assignment_id: uuid.UUID,
+    body: TaskLogBatch,
+    worker: WorkerDep,
+    session: SessionDep,
+) -> dict[str, int]:
+    assignment = await session.get(JobAssignment, assignment_id)
+    if assignment is None:
+        raise AssignmentNotFoundError(f"Assignment {assignment_id} was not found.")
+    if assignment.worker_id != worker.id:
+        raise AssignmentOwnershipError(assignment_id)
+    recorded = await JobLogService(session).record_task_logs(
+        job_id=assignment.job_id,
+        assignment_id=assignment.id,
+        worker_id=worker.id,
+        entries=body.entries,
+    )
+    return {"recorded": recorded}

@@ -18,6 +18,7 @@ from relay.models.webhook import (
     WebhookDeliveryStatus,
     WebhookEndpoint,
 )
+from relay.observability.metrics import record_webhook_delivery
 from relay.schemas.webhooks import WebhookCreate, WebhookUpdate
 from relay.services.clock import database_now
 from relay.services.errors import (
@@ -275,6 +276,7 @@ class WebhookDispatcher:
         error: str | None = None
         retryable = False
         success = False
+        http_started = time.perf_counter()
         try:
             await validate_webhook_url(
                 endpoint.url, allow_private=settings.webhook_allow_private_networks
@@ -320,6 +322,7 @@ class WebhookDispatcher:
             response_status=response_status,
             response_body=response_body,
             error=error,
+            duration_seconds=time.perf_counter() - http_started,
         )
         return success
 
@@ -332,6 +335,7 @@ class WebhookDispatcher:
         response_status: int | None,
         response_body: str | None,
         error: str | None,
+        duration_seconds: float = 0.0,
     ) -> None:
         now = await database_now(self.session)
         delivery = await self.session.get(WebhookDelivery, delivery_id, with_for_update=True)
@@ -361,6 +365,7 @@ class WebhookDispatcher:
             delivery.next_attempt_at = None
             if endpoint is not None:
                 endpoint.last_failure_at = now
+        record_webhook_delivery(delivery.status.value, duration_seconds)
         await self.session.commit()
 
 

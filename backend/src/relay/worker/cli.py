@@ -7,6 +7,7 @@ import socket
 import structlog
 
 from relay.core.logging import configure_logging
+from relay.observability.tracing import setup_tracing
 from relay.worker.client import WorkerAPIError
 from relay.worker.examples import build_example_registry
 from relay.worker.runtime import WorkerRuntime, WorkerRuntimeConfig
@@ -97,6 +98,7 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
     configure_logging(args.log_level)
+    setup_tracing("relay-worker")
     log = structlog.get_logger()
     try:
         asyncio.run(_run(args, parser))

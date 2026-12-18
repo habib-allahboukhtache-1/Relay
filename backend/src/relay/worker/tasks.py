@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, overload
 
 from pydantic import BaseModel, JsonValue, ValidationError
@@ -36,6 +37,19 @@ class TaskContext:
     metadata: dict[str, JsonValue] | None
     worker_name: str
     logger: Any
+    logs: list[dict[str, Any]] = field(default_factory=list)
+
+    def log(self, message: str, *, level: str = "INFO", **fields: Any) -> None:
+        normalized = level.upper()
+        self.logs.append(
+            {
+                "level": normalized,
+                "message": message,
+                "context": fields,
+                "event_time": datetime.now(UTC).isoformat(),
+            }
+        )
+        self.logger.log(normalized, message, **fields)
 
     def parse[T: BaseModel](self, model: type[T]) -> T:
         try:

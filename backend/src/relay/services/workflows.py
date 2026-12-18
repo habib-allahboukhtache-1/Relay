@@ -19,6 +19,7 @@ from relay.models.workflow import (
     WorkflowStepExecution,
     WorkflowVersion,
 )
+from relay.observability.metrics import record_workflow_execution
 from relay.schemas.jobs import JobCreate
 from relay.schemas.workflows import (
     WorkflowCondition,
@@ -689,6 +690,12 @@ class WorkflowOrchestrator:
                 "failed_steps": [step.step_id for step in failed],
             },
         )
+        duration_seconds = (
+            max(0.0, (now - execution.started_at).total_seconds())
+            if execution.started_at is not None
+            else 0.0
+        )
+        record_workflow_execution(execution.status.value, duration_seconds)
 
     def _evaluate_condition(
         self, condition: WorkflowCondition, steps: dict[str, WorkflowStepExecution]

@@ -13,6 +13,8 @@ class Scope(StrEnum):
     WORKFLOWS_READ = "workflows:read"
     WORKFLOWS_WRITE = "workflows:write"
     ANALYTICS_READ = "analytics:read"
+    OBSERVABILITY_READ = "observability:read"
+    ALERTS_MANAGE = "alerts:manage"
     WEBHOOKS_MANAGE = "webhooks:manage"
     API_KEYS_MANAGE = "api_keys:manage"
 

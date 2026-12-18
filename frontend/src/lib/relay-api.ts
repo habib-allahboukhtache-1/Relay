@@ -24,9 +24,17 @@ export type ControlPlaneState =
 export const API_URL = process.env.RELAY_API_URL ?? 'http://localhost:8000'
 const REQUEST_TIMEOUT_MS = 5000
 
+export function apiHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers = { ...extra }
+  const key = process.env.RELAY_API_KEY
+  if (key) headers['X-API-Key'] = key
+  return headers
+}
+
 export async function fetchJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     cache: 'no-store',
+    headers: apiHeaders(),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) {
@@ -39,6 +47,7 @@ export async function fetchControlPlaneState(): Promise<ControlPlaneState> {
   try {
     const response = await fetch(`${API_URL}/health/ready`, {
       cache: 'no-store',
+      headers: apiHeaders(),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     const data = (await response.json()) as ReadinessResponse

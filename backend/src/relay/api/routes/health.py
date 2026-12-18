@@ -1,5 +1,6 @@
 import time
-from fastapi import APIRouter, status
+
+from fastapi import APIRouter, Response, status
 from sqlalchemy import text
 
 from relay.db.session import engine
@@ -14,37 +15,40 @@ async def liveness() -> HealthResponse:
     return HealthResponse(status="healthy")
 
 
-@router.get("/health/ready", response_model=ReadinessResponse, status_code=status.HTTP_200_OK)
-async def readiness() -> ReadinessResponse:
-    checks: dict[str, ReadinessDetail] = {}
-    overall_status = "healthy"
-
-    # PostgreSQL check
-    pg_start = time.perf_counter()
+async def _check_postgres() -> ReadinessDetail:
+    started = time.perf_counter()
     try:
-        async with engine.begin() as conn:
+        async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
-        pg_latency = (time.perf_counter() - pg_start) * 1000
-        checks["postgres"] = ReadinessDetail(status="healthy", latency_ms=round(pg_latency, 2))
-    except Exception as e:
-        overall_status = "unhealthy"
-        checks["postgres"] = ReadinessDetail(status="unhealthy", error=str(e))
+        latency = (time.perf_counter() - started) * 1000
+        return ReadinessDetail(status="healthy", latency_ms=round(latency, 2))
+    except Exception as exc:  # noqa: BLE001 - report any dependency failure
+        return ReadinessDetail(status="unhealthy", error=str(exc))
 
-    # Redis check
-    redis_start = time.perf_counter()
+
+async def _check_redis() -> ReadinessDetail:
+    started = time.perf_counter()
     try:
         pong = await redis_client.ping()
-        redis_latency = (time.perf_counter() - redis_start) * 1000
+        latency = (time.perf_counter() - started) * 1000
         if pong:
-            checks["redis"] = ReadinessDetail(status="healthy", latency_ms=round(redis_latency, 2))
-        else:
-            overall_status = "unhealthy"
-            checks["redis"] = ReadinessDetail(status="unhealthy", error="Redis PING failed")
-    except Exception as e:
-        overall_status = "unhealthy"
-        checks["redis"] = ReadinessDetail(status="unhealthy", error=str(e))
+            return ReadinessDetail(status="healthy", latency_ms=round(latency, 2))
+        return ReadinessDetail(status="unhealthy", error="Redis PING returned no response")
+    except Exception as exc:  # noqa: BLE001 - report any dependency failure
+        return ReadinessDetail(status="unhealthy", error=str(exc))
 
-    status_code = status.HTTP_200_OK if overall_status == "healthy" else status.HTTP_503_SERVICE_UNAVAILABLE
-    
-    # We return the response object; FastAPI serializes it correctly
-    return ReadinessResponse(status=overall_status, checks=checks)
+
+@router.get(
+    "/health/ready",
+    response_model=ReadinessResponse,
+    responses={503: {"model": ReadinessResponse}},
+)
+async def readiness(response: Response) -> ReadinessResponse:
+    checks = {
+        "postgres": await _check_postgres(),
+        "redis": await _check_redis(),
+    }
+    healthy = all(check.status == "healthy" for check in checks.values())
+    if not healthy:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return ReadinessResponse(status="healthy" if healthy else "unhealthy", checks=checks)

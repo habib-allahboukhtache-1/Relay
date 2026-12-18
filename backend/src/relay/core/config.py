@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     port: int = 8000
     database_url: str = "postgresql+asyncpg://relay:relay_secret@localhost:5432/relay"
     redis_url: str = "redis://:relay_redis_secret@localhost:6379/0"
+    cors_origins: list[str] = ["http://localhost:3000"]
 
 
 settings = Settings()

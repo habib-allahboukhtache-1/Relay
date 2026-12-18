@@ -2,19 +2,23 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 7: Monitoring & Observability.** The full operational dashboard and production hardening are not implemented yet.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 8: Dashboard & User Experience.** Production hardening and deeper performance work remain for later phases.
 
-## Phase 7 scope
+## Phase 8 scope
 
-- Prometheus-compatible counters, gauges, and histograms across jobs, queues, workers, schedules, workflows, webhooks, and the API.
-- `/metrics` exposition with bounded labels and optional bearer protection.
-- Structured JSON logging with service/component context, request and trace correlation, and recursive secret redaction.
-- Persistent job execution logs from system events and task handlers, with search and filtering.
-- OpenTelemetry tracing with W3C trace-context propagation and PostgreSQL span storage.
-- Configurable alert rules, state evaluation, history, and webhook notifications.
-- Historical analytics, queue diagnostics, worker utilization, API performance rollups, and health aggregation.
-- Bounded telemetry retention and non-blocking observability failure behavior.
-- Observability frontend routes for overview, metrics, queues, workers, workflows, API performance, alerts, traces, health, and log search.
+- Complete operational dashboard for Overview, Queues, Jobs, Workers, Workflows, Schedules, Analytics, Logs, and Settings.
+- Queue and worker management views with real statistics, assignments, drain/resume, and activation controls.
+- Job listing with URL-persisted search, status, queue, worker, date, and ordering filters.
+- Job detail views with payload/result/error inspection, attempts, execution logs, trace links, cancellation, and linked retry.
+- Workflow graph, execution history, controls, and a validated JSON definition editor.
+- Schedule creation, editing, pause/resume, archive, upcoming occurrences, and occurrence history.
+- Dedicated analytics page built on Phase 7 aggregates.
+- Settings for API key creation/revocation, webhook inspection, appearance, and system links.
+- Reusable status, metric, empty/error, pagination, confirmation, copy, and table primitives.
+- Real API data throughout; no demonstration jobs or fabricated operational values.
+- Playwright coverage for navigation, filtering, actions, empty states, responsive navigation, and themes.
+
+See [docs/DASHBOARD.md](docs/DASHBOARD.md) for routes, workflows, configuration, and limitations.
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

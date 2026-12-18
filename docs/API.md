@@ -103,6 +103,8 @@ Response:
 
 `GET /api/v1/queues?limit=20&offset=0` → `200`
 
+Supports `q` (name search) and `is_active` filters.
+
 Ordered by name ascending. Returns a `QueuePage`.
 
 ### Get a queue
@@ -219,6 +221,8 @@ Response fields:
 | `status` | One lifecycle state. |
 | `queue_id` | Jobs in a queue. |
 | `priority` | Exact priority. |
+| `worker_id` | Jobs with an assignment owned by this worker. |
+| `created_after`, `created_before` | Creation-time bounds (timezone-aware ISO timestamps). |
 | `q` | Case-insensitive search over name, task type, and external reference. |
 | `order_by` | `created_desc` (default) or `priority`. |
 | `limit`, `offset` | Pagination. |
@@ -232,6 +236,12 @@ Dispatch ordering is `priority DESC, created_at ASC, id ASC`. Search wildcards i
 ### Cancel a job
 
 `POST /api/v1/jobs/{job_id}/cancel` → `200`
+
+### Retry a failed job
+
+`POST /api/v1/jobs/{job_id}/retry` → `200`
+
+Creates a new linked queued job for a `FAILED` or `CANCELLED` job. The original job remains immutable. The new job carries `replayed_from_job_id`.
 
 Allowed from `PENDING` or `QUEUED`. Returns the updated job with `cancelled_at`.
 
@@ -307,6 +317,12 @@ Marks the worker `DRAINING`. It finishes active work but cannot claim more.
 `POST /api/v1/workers/{worker_id}/deregister` → `200`
 
 Returns `409 worker_has_active_jobs` while assignments are active, leaving the worker draining. With no active work it becomes `OFFLINE`.
+
+### Resume a draining worker
+
+`POST /api/v1/workers/{worker_id}/resume` → `200`
+
+Returns a `DRAINING` worker to `ONLINE` (or `BUSY` at capacity) and clears the drain request.
 
 ### Inspect worker assignments
 

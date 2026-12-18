@@ -99,6 +99,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 8 — Dashboard & User Experience
 
+**Status:** implemented.
+
 **Outcome:** a complete management surface for real Relay data.
 
 - Overview, Queues, Jobs, Workers, Workflows, Schedules, Analytics, Logs, and Settings.

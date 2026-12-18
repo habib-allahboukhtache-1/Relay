@@ -60,6 +60,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 5 — Advanced Scheduling & Workflows
 
+**Status:** implemented.
+
 **Outcome:** time-based and dependency-driven execution.
 
 - Delayed jobs with database-time eligibility.

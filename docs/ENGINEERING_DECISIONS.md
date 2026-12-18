@@ -367,3 +367,35 @@ This document is the decision log for Relay. Each entry records the context, dec
 - No notification loss can cause a missed claim.
 - Idle workers create predictable polling load.
 - Redis push or long polling can be evaluated in Phase 9 with measurements.
+
+## ADR-027 - Recurring schedules materialize ordinary jobs
+
+**Status:** Accepted
+
+**Decision.** Schedules are persistent definitions processed by a bounded runner. Each occurrence creates a normal Relay job and a unique history row; the scheduler never executes task code.
+
+**Consequences.** Scheduling inherits queue, worker, retry, lease, and dead-letter behavior. Occurrence uniqueness and schedule row locks prevent duplicates across scheduler instances.
+
+## ADR-028 - Cron uses wall-clock evaluation with explicit DST policy
+
+**Status:** Accepted
+
+**Decision.** Use `croniter` on naive local wall time, localize with `zoneinfo`, move forward out of spring-forward gaps, and use `fold=0` for ambiguous fall-back times so they execute once.
+
+**Consequences.** Behavior is deterministic and duplicate-resistant. A repeated hour is not executed twice.
+
+## ADR-029 - Dependencies gate activation before claiming
+
+**Status:** Accepted
+
+**Decision.** A dependent job is held in `PENDING` with `dependency_state=WAITING`; the scheduler only activates `NONE` or `SATISFIED` jobs. Terminal prerequisite jobs trigger condition evaluation in the same transaction.
+
+**Consequences.** Jobs cannot be claimed before dependencies resolve. Unsatisfiable conditions fail the dependent job and dead-letter it instead of leaving it stuck.
+
+## ADR-030 - Workflows orchestrate existing jobs
+
+**Status:** Accepted
+
+**Decision.** Workflow versions are immutable JSON definitions. Executions create step execution rows and only create ordinary Relay jobs when steps are eligible. A reconciler synchronizes step state from job outcomes.
+
+**Consequences.** There is no second execution engine. Step uniqueness and one job per step prevent duplicate downstream creation. Pausing stops orchestration, not already-running worker tasks.

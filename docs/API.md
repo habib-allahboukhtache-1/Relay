@@ -314,6 +314,55 @@ Returns `409 worker_has_active_jobs` while assignments are active, leaving the w
 
 Returns an `AssignmentPage` ordered by claim time descending. Assignment records expose the job, worker, attempt number, status, claim time, lease expiry, finish time, and execution metadata. Fencing tokens are not exposed here.
 
+## Schedules
+
+| Method | Endpoint |
+| --- | --- |
+| `POST` | `/api/v1/schedules` |
+| `GET` | `/api/v1/schedules` |
+| `GET` | `/api/v1/schedules/{id}` |
+| `PATCH` | `/api/v1/schedules/{id}` |
+| `POST` | `/api/v1/schedules/{id}/enable` |
+| `POST` | `/api/v1/schedules/{id}/disable` |
+| `DELETE` | `/api/v1/schedules/{id}` (archive) |
+| `GET` | `/api/v1/schedules/{id}/next-occurrences?count=5` |
+| `GET` | `/api/v1/schedules/{id}/executions` |
+
+See [SCHEDULING.md](SCHEDULING.md) and [RECURRING_JOBS.md](RECURRING_JOBS.md).
+
+## Dependencies
+
+| Method | Endpoint |
+| --- | --- |
+| `POST` | `/api/v1/jobs/{job_id}/dependencies` |
+| `GET` | `/api/v1/jobs/{job_id}/dependencies` |
+| `GET` | `/api/v1/jobs/{job_id}/dependents` |
+| `GET` | `/api/v1/jobs/{job_id}/dependency-graph?depth=3` |
+
+Adding dependencies requires a job that has not been claimed. A `QUEUED` job is moved back to `PENDING` and will not activate until the condition is satisfied. Conditions are `ALL_SUCCESS`, `ALL_COMPLETED`, or `ANY_SUCCESS`. A permanently unsatisfiable dependency fails the dependent job and creates a dead-letter entry.
+
+## Workflows
+
+| Method | Endpoint |
+| --- | --- |
+| `POST` | `/api/v1/workflows` |
+| `POST` | `/api/v1/workflows/validate` |
+| `GET` | `/api/v1/workflows` |
+| `GET/PATCH` | `/api/v1/workflows/{id}` |
+| `POST` | `/api/v1/workflows/{id}/versions` |
+| `GET` | `/api/v1/workflows/{id}/versions/{version}` |
+| `POST` | `/api/v1/workflows/{id}/activate` |
+| `POST` | `/api/v1/workflows/{id}/executions` |
+| `GET` | `/api/v1/workflows/{id}/executions` |
+| `GET` | `/api/v1/workflows/{id}/graph?execution_id=...` |
+| `POST` | `/api/v1/workflows/{id}/pause` |
+| `POST` | `/api/v1/workflows/{id}/resume` |
+| `POST` | `/api/v1/workflows/{id}/cancel` |
+| `GET` | `/api/v1/workflow-executions/{execution_id}` |
+| `GET` | `/api/v1/workflow-executions/{execution_id}/steps` |
+
+Definitions are immutable per version. Executions reference the version they started with. See [WORKFLOWS.md](WORKFLOWS.md).
+
 ## Health
 
 - `GET /health/live` → `200` while the process serves requests.

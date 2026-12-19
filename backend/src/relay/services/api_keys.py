@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay.core.security import api_key_prefix, generate_api_key, hash_api_key
+from relay.domain.scopes import ALLOWED_SCOPES
 from relay.models.api_key import ApiKey
 from relay.schemas.api_keys import ApiKeyCreate, ApiKeyRotate
 from relay.services.clock import database_now
@@ -85,6 +86,37 @@ class ApiKeyService:
         await self.session.commit()
         await self.session.refresh(replacement)
         return replacement, secret
+
+    async def ensure_bootstrap(
+        self,
+        secret: str,
+        *,
+        name: str = "bootstrap",
+        scopes: list[str] | None = None,
+    ) -> ApiKey:
+        """Create a key from an operator-provided secret if it does not exist.
+
+        Used on first boot of managed environments where shell access is not
+        available. The secret is never logged or returned.
+        """
+
+        if not secret.startswith("rk_") or len(secret) < 20:
+            raise ValueError("RELAY_BOOTSTRAP_API_KEY must be a Relay API key (rk_...).")
+        key_hash = hash_api_key(secret)
+        existing = await self.session.scalar(select(ApiKey).where(ApiKey.key_hash == key_hash))
+        if existing is not None:
+            return existing
+        key = ApiKey(
+            name=name,
+            description="Bootstrap key from deployment environment.",
+            key_prefix=api_key_prefix(secret),
+            key_hash=key_hash,
+            scopes=sorted(scopes or ALLOWED_SCOPES),
+        )
+        self.session.add(key)
+        await self.session.commit()
+        await self.session.refresh(key)
+        return key
 
     async def authenticate(self, secret: str) -> ApiKey:
         key = await self.session.scalar(

@@ -41,7 +41,7 @@ from relay.api.routes import (
 )
 from relay.core.config import settings
 from relay.core.logging import configure_logging
-from relay.db.session import engine
+from relay.db.session import AsyncSessionLocal, engine
 from relay.infrastructure.redis import redis_client
 from relay.observability.metrics import (
     event_loop_lag_loop,
@@ -57,6 +57,7 @@ from relay.observability.tracing import (
     setup_tracing,
 )
 from relay.reaper import worker_reaper_loop
+from relay.services.api_keys import ApiKeyService
 from relay.services.errors import DomainError
 from relay.services.traces import run_span_writer
 
@@ -73,6 +74,10 @@ tracer = get_tracer("relay-api")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("relay_api_starting", env=settings.env)
+    if settings.bootstrap_api_key:
+        async with AsyncSessionLocal() as session:
+            bootstrap = await ApiKeyService(session).ensure_bootstrap(settings.bootstrap_api_key)
+        logger.info("bootstrap_api_key_ready", key_prefix=bootstrap.key_prefix)
     tasks = [
         asyncio.create_task(worker_reaper_loop(), name="maintenance"),
         asyncio.create_task(run_span_writer(), name="span-writer"),

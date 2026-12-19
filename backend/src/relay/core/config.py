@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: str = "json"
     metrics_token: str | None = None
+    bootstrap_api_key: str | None = None
     dependency_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30)
     db_pool_size: int = Field(default=5, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=100)

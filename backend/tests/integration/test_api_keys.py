@@ -154,3 +154,16 @@ async def test_rate_limit_returns_429(api_client: AsyncClient, monkeypatch) -> N
     assert second.status_code == 429
     assert second.json()["code"] == "rate_limited"
     assert second.headers["Retry-After"] == "60"
+
+
+async def test_bootstrap_key_is_idempotent(session: AsyncSession) -> None:
+    import secrets
+
+    service = ApiKeyService(session)
+    secret = "rk_" + secrets.token_urlsafe(32)
+
+    first = await service.ensure_bootstrap(secret)
+    second = await service.ensure_bootstrap(secret)
+
+    assert first.id == second.id
+    assert (await service.authenticate(secret)).id == first.id

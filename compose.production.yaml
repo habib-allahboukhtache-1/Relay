@@ -1,0 +1,136 @@
+name: relay-production
+
+x-relay-env: &relay-env
+  RELAY_ENV: production
+  RELAY_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-relay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-relay}
+  RELAY_REDIS_URL: redis://:${REDIS_PASSWORD:?set REDIS_PASSWORD}@redis:6379/0
+  RELAY_REQUIRE_API_AUTH: "true"
+  RELAY_ALLOWED_HOSTS: '${RELAY_ALLOWED_HOSTS:?set RELAY_ALLOWED_HOSTS as a JSON list}'
+  RELAY_CORS_ORIGINS: '${RELAY_CORS_ORIGINS:?set RELAY_CORS_ORIGINS as a JSON list}'
+  RELAY_METRICS_TOKEN: ${RELAY_METRICS_TOKEN:?set RELAY_METRICS_TOKEN}
+  RELAY_WEBHOOK_ALLOW_PRIVATE_NETWORKS: "false"
+  RELAY_LOG_FORMAT: json
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-relay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-relay}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-relay} -d ${POSTGRES_DB:-relay}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:?set REDIS_PASSWORD} --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?set REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+
+  migrations:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: "no"
+    environment: *relay-env
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      <<: *relay-env
+      RELAY_PORT: "8000"
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    profiles: ["worker"]
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      <<: *relay-env
+      RELAY_WORKER_TASK_MODULES: ${RELAY_WORKER_TASK_MODULES:?set RELAY_WORKER_TASK_MODULES}
+      RELAY_WORKER_QUEUES: ${RELAY_WORKER_QUEUES:-default}
+      RELAY_WORKER_CONCURRENCY: ${RELAY_WORKER_CONCURRENCY:-4}
+    command:
+      - relay-worker
+      - --name
+      - ${RELAY_WORKER_NAME:-worker-1}
+      - --url
+      - http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      RELAY_API_URL: http://api:8000
+      RELAY_API_KEY: ${RELAY_DASHBOARD_API_KEY:?set RELAY_DASHBOARD_API_KEY}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:
+  redis_data:

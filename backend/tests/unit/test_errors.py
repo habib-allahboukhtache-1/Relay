@@ -33,3 +33,27 @@ async def test_invalid_request_id_is_replaced(client: AsyncClient):
     )
 
     assert len(response.headers["X-Request-ID"]) < 500
+
+
+async def test_security_headers_are_present(client: AsyncClient) -> None:
+    response = await client.get("/health/live")
+
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+    assert "permissions-policy" in response.headers
+
+
+async def test_oversized_request_is_rejected(client: AsyncClient, monkeypatch) -> None:
+    from relay.core.config import settings
+
+    monkeypatch.setattr(settings, "max_request_body_bytes", 1024)
+
+    response = await client.post(
+        "/api/v1/jobs",
+        content=b"x" * 2048,
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["code"] == "request_too_large"

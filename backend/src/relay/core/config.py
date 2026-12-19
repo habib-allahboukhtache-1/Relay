@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://relay:relay_secret@localhost:5432/relay"
     redis_url: str = "redis://:relay_redis_secret@localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
+    allowed_hosts: list[str] = ["*"]
+    max_request_body_bytes: int = Field(default=1_048_576, ge=1024, le=104_857_600)
+    security_headers_enabled: bool = True
 
     worker_heartbeat_interval_seconds: int = Field(default=10, ge=1, le=300)
     worker_unhealthy_after_seconds: int = Field(default=30, ge=2, le=3600)
@@ -57,6 +60,33 @@ class Settings(BaseSettings):
             raise ValueError(
                 "RELAY_ASSIGNMENT_LEASE_SECONDS must be at least twice the heartbeat interval."
             )
+        return self
+
+    @model_validator(mode="after")
+    def production_configuration_is_hardened(self) -> "Settings":
+        if self.env.lower() != "production":
+            return self
+        problems: list[str] = []
+        if not self.require_api_auth:
+            problems.append("RELAY_REQUIRE_API_AUTH must be true")
+        if "relay_secret" in self.database_url or "localhost" in self.database_url:
+            problems.append("RELAY_DATABASE_URL must not use development credentials or localhost")
+        if "relay_redis_secret" in self.redis_url or "localhost" in self.redis_url:
+            problems.append("RELAY_REDIS_URL must not use development credentials or localhost")
+        if not self.metrics_token:
+            problems.append("RELAY_METRICS_TOKEN must be set")
+        if not self.allowed_hosts or self.allowed_hosts == ["*"]:
+            problems.append("RELAY_ALLOWED_HOSTS must be explicit")
+        if not self.cors_origins or any(
+            origin == "*" or "localhost" in origin for origin in self.cors_origins
+        ):
+            problems.append("RELAY_CORS_ORIGINS must contain only explicit public origins")
+        if self.webhook_allow_private_networks:
+            problems.append("RELAY_WEBHOOK_ALLOW_PRIVATE_NETWORKS must be false")
+        if self.log_format.lower() != "json":
+            problems.append("RELAY_LOG_FORMAT must be json")
+        if problems:
+            raise ValueError("Unsafe production configuration: " + "; ".join(problems) + ".")
         return self
 
 

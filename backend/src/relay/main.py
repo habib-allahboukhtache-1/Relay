@@ -8,8 +8,10 @@ import structlog
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from opentelemetry.trace import SpanKind, Status, StatusCode
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from relay import __version__
 from relay.api.api_auth import api_guard
@@ -130,6 +132,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
 )
 
+if settings.allowed_hosts and settings.allowed_hosts != ["*"]:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+
 
 MAX_REQUEST_ID_LENGTH = 128
 
@@ -154,6 +159,42 @@ async def request_telemetry_middleware(
 
     request_id = _request_id(request)
     request.state.request_id = request_id
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            too_large = int(content_length) > settings.max_request_body_bytes
+        except ValueError:
+            return JSONResponse(
+                status_code=400,
+                media_type="application/problem+json",
+                headers={"X-Request-ID": request_id},
+                content={
+                    "type": "about:blank",
+                    "title": "Bad Request",
+                    "status": 400,
+                    "detail": "Content-Length is not a valid integer.",
+                    "instance": request.url.path,
+                    "code": "invalid_content_length",
+                    "request_id": request_id,
+                },
+            )
+        if too_large:
+            return JSONResponse(
+                status_code=413,
+                media_type="application/problem+json",
+                headers={"X-Request-ID": request_id},
+                content={
+                    "type": "about:blank",
+                    "title": "Content Too Large",
+                    "status": 413,
+                    "detail": (
+                        f"Request bodies are limited to {settings.max_request_body_bytes} bytes."
+                    ),
+                    "instance": request.url.path,
+                    "code": "request_too_large",
+                    "request_id": request_id,
+                },
+            )
     started = time.perf_counter()
     carrier = {key.lower(): value for key, value in request.headers.items()}
     parent_context = extract_trace_context(carrier)
@@ -215,6 +256,22 @@ async def request_telemetry_middleware(
         )
         structlog.contextvars.clear_contextvars()
         return response
+
+
+@app.middleware("http")
+async def security_headers_middleware(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    if settings.security_headers_enabled:
+        headers = response.headers
+        headers.setdefault("X-Content-Type-Options", "nosniff")
+        headers.setdefault("X-Frame-Options", "DENY")
+        headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if settings.env.lower() == "production":
+            headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
 
 
 @app.get("/metrics", include_in_schema=False)

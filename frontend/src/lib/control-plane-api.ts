@@ -1,4 +1,4 @@
-import { API_URL, apiHeaders, fetchJson } from '@/lib/relay-api'
+import { API_URL, apiHeaders, fetchJson, REQUEST_TIMEOUT_MS } from '@/lib/relay-api'
 
 export interface Page<T> {
   items: T[]
@@ -203,7 +203,7 @@ export async function relayMutation<T>(
     cache: 'no-store',
     headers: apiHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) {
     let detail = `Relay API returned ${response.status}`

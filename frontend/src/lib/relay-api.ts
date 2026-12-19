@@ -22,7 +22,7 @@ export type ControlPlaneState =
   | { kind: 'unreachable'; message: string }
 
 export const API_URL = process.env.RELAY_API_URL ?? 'http://localhost:8000'
-const REQUEST_TIMEOUT_MS = 5000
+export const REQUEST_TIMEOUT_MS = Number(process.env.RELAY_API_TIMEOUT_MS ?? 5000)
 
 export function apiHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const headers = { ...extra }

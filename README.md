@@ -2,23 +2,16 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 8: Dashboard & User Experience.** Production hardening and deeper performance work remain for later phases.
+The project is being built in ten deliberate phases. **The repository currently targets Phase 9: Performance & Scalability.** Production hardening is not implemented yet.
 
-## Phase 8 scope
+## Phase 9 scope
 
-- Complete operational dashboard for Overview, Queues, Jobs, Workers, Workflows, Schedules, Analytics, Logs, and Settings.
-- Queue and worker management views with real statistics, assignments, drain/resume, and activation controls.
-- Job listing with URL-persisted search, status, queue, worker, date, and ordering filters.
-- Job detail views with payload/result/error inspection, attempts, execution logs, trace links, cancellation, and linked retry.
-- Workflow graph, execution history, controls, and a validated JSON definition editor.
-- Schedule creation, editing, pause/resume, archive, upcoming occurrences, and occurrence history.
-- Dedicated analytics page built on Phase 7 aggregates.
-- Settings for API key creation/revocation, webhook inspection, appearance, and system links.
-- Reusable status, metric, empty/error, pagination, confirmation, copy, and table primitives.
-- Real API data throughout; no demonstration jobs or fabricated operational values.
-- Playwright coverage for navigation, filtering, actions, empty states, responsive navigation, and themes.
-
-See [docs/DASHBOARD.md](docs/DASHBOARD.md) for routes, workflows, configuration, and limitations.
+- Reproducible service and API benchmark harness with stored JSON results.
+- Explicit database pool configuration and bounded queue-name caching.
+- Bulk queue statistics and multi-job assignment lookup to remove dashboard N+1 calls.
+- Measured analysis of job operations, concurrency, scheduler, workflow startup, and API latency.
+- Honest before/after reporting: optimizations without demonstrated benefit are documented and their defaults reconsidered.
+- Performance and deployment-planning documentation in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

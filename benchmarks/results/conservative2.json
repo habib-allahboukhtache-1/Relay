@@ -1,0 +1,132 @@
+{
+  "label": "conservative2",
+  "generated_at": "2026-12-18T23:47:50.053414+00:00",
+  "duration_seconds": 40.7,
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.16 (main, Dec 15 2026, 20:46:48) [MSC v.1944 64 bit (AMD64)]",
+    "cpu_count": 28,
+    "database": "PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit",
+    "database_url_host": "127.0.0.1:5433",
+    "dataset_notes": "Disposable benchmark database; tables truncated between scenarios."
+  },
+  "results": {
+    "job_submit_sequential": {
+      "count": 50,
+      "mean_ms": 51.447,
+      "p50_ms": 53.411,
+      "p95_ms": 77.422,
+      "p99_ms": 90.326,
+      "min_ms": 26.525,
+      "max_ms": 90.326
+    },
+    "job_claim_sequential": {
+      "count": 50,
+      "mean_ms": 76.334,
+      "p50_ms": 71.744,
+      "p95_ms": 113.475,
+      "p99_ms": 196.084,
+      "min_ms": 46.96,
+      "max_ms": 196.084
+    },
+    "job_complete_sequential": {
+      "count": 50,
+      "mean_ms": 86.172,
+      "p50_ms": 81.318,
+      "p95_ms": 128.054,
+      "p99_ms": 245.489,
+      "min_ms": 42.226,
+      "max_ms": 245.489
+    },
+    "job_cancel_sequential": {
+      "count": 50,
+      "mean_ms": 45.128,
+      "p50_ms": 43.665,
+      "p95_ms": 59.56,
+      "p99_ms": 151.519,
+      "min_ms": 29.471,
+      "max_ms": 151.519
+    },
+    "job_submit_concurrency_10": {
+      "count": 50,
+      "mean_ms": 628.941,
+      "p50_ms": 526.805,
+      "p95_ms": 941.249,
+      "p99_ms": 968.009,
+      "min_ms": 347.565,
+      "max_ms": 968.009
+    },
+    "worker_registration": {
+      "count": 20,
+      "mean_ms": 71.328,
+      "p50_ms": 62.096,
+      "p95_ms": 106.048,
+      "p99_ms": 119.7,
+      "min_ms": 56.062,
+      "max_ms": 119.7
+    },
+    "worker_heartbeat": {
+      "count": 100,
+      "mean_ms": 49.596,
+      "p50_ms": 46.751,
+      "p95_ms": 67.065,
+      "p99_ms": 100.853,
+      "min_ms": 37.193,
+      "max_ms": 100.879
+    },
+    "schedule_runner_20_due": {
+      "count": 1,
+      "mean_ms": 1333.157,
+      "p50_ms": 1333.157,
+      "p95_ms": 1333.157,
+      "p99_ms": 1333.157,
+      "min_ms": 1333.157,
+      "max_ms": 1333.157
+    },
+    "workflow_startup": {
+      "count": 10,
+      "mean_ms": 101.679,
+      "p50_ms": 92.664,
+      "p95_ms": 128.339,
+      "p99_ms": 128.339,
+      "min_ms": 76.55,
+      "max_ms": 128.339
+    },
+    "api_health": {
+      "count": 60,
+      "mean_ms": 13.803,
+      "p50_ms": 9.164,
+      "p95_ms": 11.473,
+      "p99_ms": 12.967,
+      "min_ms": 6.591,
+      "max_ms": 279.104
+    },
+    "api_jobs_list": {
+      "count": 60,
+      "mean_ms": 45.416,
+      "p50_ms": 43.2,
+      "p95_ms": 56.916,
+      "p99_ms": 82.534,
+      "min_ms": 33.665,
+      "max_ms": 115.616
+    },
+    "api_observability_overview": {
+      "count": 60,
+      "mean_ms": 88.229,
+      "p50_ms": 78.627,
+      "p95_ms": 116.017,
+      "p99_ms": 139.976,
+      "min_ms": 60.993,
+      "max_ms": 463.49
+    },
+    "api_metrics_exposition": {
+      "count": 60,
+      "mean_ms": 12.825,
+      "p50_ms": 13.091,
+      "p95_ms": 16.282,
+      "p99_ms": 17.046,
+      "min_ms": 9.62,
+      "max_ms": 17.277
+    }
+  }
+}

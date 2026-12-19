@@ -112,6 +112,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 9 — Performance & Scalability
 
+**Status:** implemented with documented, measured limits.
+
 **Outcome:** measured capacity improvements without changing guarantees.
 
 - Representative load and stress profiles.

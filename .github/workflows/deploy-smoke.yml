@@ -1,0 +1,27 @@
+name: Deployment smoke test
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Deployed Relay API base URL
+        required: true
+      frontend_url:
+        description: Optional deployed dashboard URL
+        required: false
+        default: ""
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Health and API smoke test
+        env:
+          RELAY_API_URL: ${{ inputs.api_url }}
+          RELAY_FRONTEND_URL: ${{ inputs.frontend_url }}
+          RELAY_API_KEY: ${{ secrets.RELAY_API_KEY }}
+        run: python scripts/smoke_test.py

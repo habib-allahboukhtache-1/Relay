@@ -44,3 +44,14 @@ def test_valid_production_configuration_is_accepted() -> None:
 def test_unsafe_production_configuration_is_rejected(overrides, message: str) -> None:
     with pytest.raises(ValidationError, match=message):
         production_settings(**overrides)
+
+
+def test_database_url_is_normalized_for_asyncpg() -> None:
+    settings = Settings(
+        database_url=(
+            "postgresql+asyncpg://user:pass@host/db"
+            "?sslmode=require&channel_binding=require"
+        )
+    )
+
+    assert settings.database_url == "postgresql+asyncpg://user:pass@host/db?ssl=require"

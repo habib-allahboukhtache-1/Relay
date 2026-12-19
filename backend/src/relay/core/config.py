@@ -1,4 +1,4 @@
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,6 +44,17 @@ class Settings(BaseSettings):
     api_rollup_retention_days: int = Field(default=90, ge=1, le=3650)
     webhook_delivery_retention_days: int = Field(default=30, ge=1, le=3650)
     alert_history_retention_days: int = Field(default=180, ge=1, le=3650)
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        # SQLAlchemy passes URL query parameters to asyncpg as keyword
+        # arguments. asyncpg accepts ``ssl=`` but not ``sslmode=``, and
+        # ``channel_binding`` is a libpq-only option.
+        value = value.replace("channel_binding=require&", "")
+        value = value.replace("&channel_binding=require", "")
+        value = value.replace("?channel_binding=require", "?")
+        return value.replace("sslmode=", "ssl=")
 
     @model_validator(mode="after")
     def worker_timings_are_ordered(self) -> "Settings":

@@ -127,7 +127,7 @@ postgresql://USER:PASSWORD@ep-xxxx.us-west-2.aws.neon.tech/neondb?sslmode=requir
 postgresql+asyncpg://USER:PASSWORD@ep-xxxx.us-west-2.aws.neon.tech/neondb?sslmode=require
 ```
 
-That is `RELAY_DATABASE_URL`. asyncpg parses `sslmode` directly. Keep the Free plan; never upgrade.
+That is `RELAY_DATABASE_URL`. Relay normalizes Neon's `sslmode=` to asyncpg's `ssl=` and removes `channel_binding=require`, so you may paste the Neon URL after changing only the scheme. Ensure the host does not contain `-pooler` (that is the pooled endpoint; use the direct one). Keep the Free plan; never upgrade.
 
 ## 8. Upstash Redis
 
@@ -203,7 +203,7 @@ Do not add a disk, paid instance, add-on, or custom domain.
 
 ```dotenv
 RELAY_ENV=production
-RELAY_DATABASE_URL=postgresql+asyncpg://...?sslmode=require
+RELAY_DATABASE_URL=postgresql+asyncpg://...?ssl=require
 RELAY_REDIS_URL=rediss://default:...@...upstash.io:6379
 RELAY_REQUIRE_API_AUTH=true
 RELAY_ALLOWED_HOSTS=["*.onrender.com", "localhost", "127.0.0.1"]

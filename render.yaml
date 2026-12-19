@@ -16,7 +16,7 @@ services:
       - key: RELAY_ENV
         value: production
       - key: RELAY_DATABASE_URL
-        sync: false # Neon direct connection, postgresql+asyncpg://...?sslmode=require
+        sync: false # Neon direct connection, postgresql+asyncpg://...?ssl=require
       - key: RELAY_REDIS_URL
         sync: false # Upstash rediss:// TLS URL
       - key: RELAY_REQUIRE_API_AUTH

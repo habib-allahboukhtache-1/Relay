@@ -45,6 +45,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync --frozen --group dev
+      - run: uv lock --check
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
@@ -85,6 +86,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config --quiet
+      - run: docker compose -f compose.production.yaml config --quiet
+        env:
+          POSTGRES_PASSWORD: ci-password
+          REDIS_PASSWORD: ci-redis
+          RELAY_ALLOWED_HOSTS: '["relay.example.com"]'
+          RELAY_CORS_ORIGINS: '["https://relay.example.com"]'
+          RELAY_METRICS_TOKEN: ci-metrics
+          RELAY_DASHBOARD_API_KEY: rk_ci
+          RELAY_WORKER_TASK_MODULES: relay.worker.examples
+
+  python-sdk:
+    name: Python SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay-python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --group dev
+      - run: uv run pytest
+      - run: uv build
+
+  typescript-sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: relay-js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: relay-js/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
 
   e2e:
     name: Browser tests

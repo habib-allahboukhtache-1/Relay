@@ -31,6 +31,7 @@ async def list_assignments(
     status_filter: Annotated[AssignmentStatus | None, Query(alias="status")] = None,
     worker_id: Annotated[uuid.UUID | None, Query()] = None,
     job_id: Annotated[uuid.UUID | None, Query()] = None,
+    job_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
     limit: LimitParam = 20,
     offset: OffsetParam = 0,
 ) -> AssignmentPage:
@@ -38,6 +39,7 @@ async def list_assignments(
         status=status_filter,
         worker_id=worker_id,
         job_id=job_id,
+        job_ids=job_ids,
         limit=limit,
         offset=offset,
     )

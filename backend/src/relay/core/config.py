@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     log_format: str = "json"
     metrics_token: str | None = None
     dependency_timeout_seconds: float = Field(default=2.0, ge=0.1, le=30)
+    db_pool_size: int = Field(default=5, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout_seconds: float = Field(default=30.0, ge=0.1, le=300)
+    db_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86_400)
+    queue_name_cache_seconds: int = Field(default=300, ge=0, le=3600)
     database_url: str = "postgresql+asyncpg://relay:relay_secret@localhost:5432/relay"
     redis_url: str = "redis://:relay_redis_secret@localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]

@@ -86,6 +86,10 @@ class QueueService:
         except IntegrityError as exc:
             await self.session.rollback()
             raise QueueNameConflictError("A queue with that name already exists.") from exc
+        if "name" in changes:
+            from relay.services.queue_names import invalidate_queue_name
+
+            invalidate_queue_name(queue.id)
         await self.session.refresh(queue)
         return queue
 
@@ -117,6 +121,31 @@ class QueueService:
             total_jobs=sum(counts.values()),
             counts=counts,
         )
+
+    async def all_stats(self) -> list[QueueStats]:
+        queues = list((await self.session.scalars(select(Queue).order_by(Queue.name))).all())
+        rows = (
+            await self.session.execute(
+                select(Job.queue_id, Job.status, func.count()).group_by(Job.queue_id, Job.status)
+            )
+        ).all()
+        counts_by_queue: dict[uuid.UUID, dict[JobStatus, int]] = {}
+        for queue_id, status, count in rows:
+            counts_by_queue.setdefault(queue_id, {})[status] = count
+        results = []
+        for queue in queues:
+            counts = {status: 0 for status in JobStatus}
+            counts.update(counts_by_queue.get(queue.id, {}))
+            results.append(
+                QueueStats(
+                    queue_id=queue.id,
+                    name=queue.name,
+                    is_active=queue.is_active,
+                    total_jobs=sum(counts.values()),
+                    counts=counts,
+                )
+            )
+        return results
 
     async def list_jobs(
         self,

@@ -293,3 +293,17 @@ async def test_assignment_listing_for_worker(session: AsyncSession) -> None:
 
     assert total == 2
     assert len(assignments) == 2
+
+
+async def test_assignment_listing_filters_multiple_job_ids(session: AsyncSession) -> None:
+    queue = await make_queue(session)
+    worker = await make_worker(session, concurrency=5)
+    jobs = [await make_job(session, queue, name=f"job-{index}") for index in range(3)]
+    service = AssignmentService(session)
+    for _ in jobs:
+        await service.claim(worker.id)
+
+    assignments, total = await service.list_all(job_ids=[jobs[0].id, jobs[1].id])
+
+    assert total == 2
+    assert {item.job_id for item in assignments} == {jobs[0].id, jobs[1].id}

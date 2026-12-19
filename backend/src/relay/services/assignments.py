@@ -40,6 +40,7 @@ from relay.services.failures import FailureCategory, FailureRecord
 from relay.services.job_logs import JobLogService
 from relay.services.orchestration import handle_job_terminal
 from relay.services.outcomes import JobOutcomeService
+from relay.services.queue_names import queue_name
 from relay.services.state import apply_transition
 from relay.services.webhooks import emit_webhook
 from relay.services.worker_state import apply_worker_status
@@ -128,7 +129,7 @@ class AssignmentService:
             },
         )
         record_job_started(
-            await self._queue_name(job.queue_id),
+            await queue_name(self.session, job.queue_id),
             job.task_type,
             (now - job.created_at).total_seconds(),
         )
@@ -184,7 +185,7 @@ class AssignmentService:
             },
         )
         record_job_completed(
-            await self._queue_name(job.queue_id),
+            await queue_name(self.session, job.queue_id),
             job.task_type,
             (assignment.duration_ms or 0) / 1000,
         )
@@ -263,19 +264,19 @@ class AssignmentService:
                     "failure_reason": job.failure_reason,
                 },
             )
-        queue_name = await self._queue_name(job.queue_id)
+        queue_label = await queue_name(self.session, job.queue_id)
         record_job_failed(
-            queue_name,
+            queue_label,
             job.task_type,
             assignment.error_category or "UNKNOWN",
             (assignment.duration_ms or 0) / 1000,
         )
         if job.status is JobStatus.RETRY_WAIT:
-            record_job_retried(queue_name, job.task_type)
+            record_job_retried(queue_label, job.task_type)
         elif job.status is JobStatus.FAILED:
-            record_job_dead_lettered(queue_name, job.failure_reason or "unknown")
+            record_job_dead_lettered(queue_label, job.failure_reason or "unknown")
         elif job.status is JobStatus.CANCELLED:
-            record_job_cancelled(queue_name)
+            record_job_cancelled(queue_label)
         JobLogService(self.session).record_system(
             job_id=job.id,
             assignment_id=assignment.id,
@@ -323,7 +324,7 @@ class AssignmentService:
                 "attempt_number": assignment.attempt_number,
             },
         )
-        record_job_cancelled(await self._queue_name(job.queue_id))
+        record_job_cancelled(await queue_name(self.session, job.queue_id))
         JobLogService(self.session).record_system(
             job_id=job.id,
             assignment_id=assignment.id,
@@ -375,6 +376,7 @@ class AssignmentService:
         status: AssignmentStatus | None = None,
         worker_id: uuid.UUID | None = None,
         job_id: uuid.UUID | None = None,
+        job_ids: list[uuid.UUID] | None = None,
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[JobAssignment], int]:
@@ -385,6 +387,8 @@ class AssignmentService:
             conditions.append(JobAssignment.worker_id == worker_id)
         if job_id is not None:
             conditions.append(JobAssignment.job_id == job_id)
+        if job_ids:
+            conditions.append(JobAssignment.job_id.in_(job_ids))
         total = await self.session.scalar(
             select(func.count()).select_from(JobAssignment).where(*conditions)
         )
@@ -440,10 +444,6 @@ class AssignmentService:
         if assignment is None:
             raise AssignmentNotFoundError(f"Assignment {assignment_id} was not found.")
         return assignment
-
-    async def _queue_name(self, queue_id: uuid.UUID) -> str:
-        name = await self.session.scalar(select(Queue.name).where(Queue.id == queue_id))
-        return name or "unknown"
 
     async def _lock_worker(self, worker_id: uuid.UUID) -> Worker:
         worker = await self.session.scalar(

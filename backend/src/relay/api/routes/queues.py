@@ -40,6 +40,11 @@ async def list_queues(
     )
 
 
+@router.get("/statistics", response_model=list[QueueStats])
+async def all_queue_stats(session: SessionDep) -> list[QueueStats]:
+    return await QueueService(session).all_stats()
+
+
 @router.get("/{queue_id}", response_model=QueueRead)
 async def get_queue(queue_id: uuid.UUID, session: SessionDep) -> QueueRead:
     queue = await QueueService(session).get(queue_id)

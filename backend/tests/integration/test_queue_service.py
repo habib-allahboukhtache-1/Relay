@@ -111,3 +111,28 @@ async def test_queue_job_listing_is_scoped(session: AsyncSession) -> None:
 
     assert total == 1
     assert jobs[0].queue_id == email.id
+
+
+async def test_all_queue_stats_in_one_query(session: AsyncSession) -> None:
+    service = QueueService(session)
+    first = await service.create(QueueCreate(**queue_payload("first")))
+    await service.create(QueueCreate(**queue_payload("second")))
+    await JobService(session).submit(JobCreate(**job_payload(str(first.id))))
+
+    stats = await service.all_stats()
+
+    by_name = {item.name: item for item in stats}
+    assert len(stats) == 2
+    assert by_name["first"].counts["QUEUED"] == 1
+    assert by_name["second"].total_jobs == 0
+
+
+async def test_queue_name_cache_is_invalidated_on_rename(session: AsyncSession) -> None:
+    from relay.services.queue_names import queue_name
+
+    queue = await QueueService(session).create(QueueCreate(**queue_payload()))
+    assert await queue_name(session, queue.id) == "email"
+
+    await QueueService(session).update(queue.id, QueueUpdate(name="renamed"))
+
+    assert await queue_name(session, queue.id) == "renamed"

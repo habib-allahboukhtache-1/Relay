@@ -64,12 +64,16 @@ async def sleepy(context: TaskContext) -> dict[str, float]:
     return {"slept_seconds": seconds}
 
 
-def build_example_registry() -> TaskRegistry:
-    registry = TaskRegistry()
+def register_tasks(registry: TaskRegistry) -> None:
     registry.register("examples.echo")(echo)
     registry.register("examples.structured")(structured)
     registry.register("examples.always_fails")(always_fails)
     registry.register("examples.flaky_once")(flaky_once)
     registry.register("examples.recoverable")(recoverable)
     registry.register("examples.sleep")(sleepy)
+
+
+def build_example_registry() -> TaskRegistry:
+    registry = TaskRegistry()
+    register_tasks(registry)
     return registry

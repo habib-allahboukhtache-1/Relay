@@ -24,6 +24,7 @@ dependencies = [
 
 [project.scripts]
 relay-worker = "relay.worker.cli:main"
+relay-admin = "relay.admin:main"
 
 [dependency-groups]
 dev = [

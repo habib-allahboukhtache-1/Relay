@@ -67,3 +67,13 @@ def test_context_reports_invalid_payload() -> None:
 
     assert caught.value.code == "invalid_payload"
     assert caught.value.details is not None
+
+
+def test_example_task_module_registers_handlers() -> None:
+    from relay.worker.examples import register_tasks
+
+    registry = TaskRegistry()
+    register_tasks(registry)
+
+    assert "examples.echo" in registry
+    assert "examples.sleep" in registry

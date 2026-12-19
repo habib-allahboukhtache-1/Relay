@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import importlib
 import os
 import re
 import socket
@@ -9,7 +10,6 @@ import structlog
 from relay.core.logging import configure_logging
 from relay.observability.tracing import setup_tracing
 from relay.worker.client import WorkerAPIError
-from relay.worker.examples import build_example_registry
 from relay.worker.runtime import WorkerRuntime, WorkerRuntimeConfig
 from relay.worker.tasks import TaskRegistry
 
@@ -68,6 +68,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Register the example tasks from relay.worker.examples.",
     )
+    parser.add_argument(
+        "--tasks-module",
+        action="append",
+        dest="task_modules",
+        default=None,
+        help=(
+            "Import a module exposing register_tasks(registry). Repeatable. "
+            "Defaults to RELAY_WORKER_TASK_MODULES (comma-separated)."
+        ),
+    )
     return parser
 
 
@@ -79,7 +89,25 @@ async def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> Non
     if not 1 <= args.concurrency <= 64:
         parser.error("--concurrency must be between 1 and 64.")
 
-    registry: TaskRegistry = build_example_registry() if args.examples else TaskRegistry()
+    registry = TaskRegistry()
+    if args.examples:
+        from relay.worker.examples import register_tasks
+
+        register_tasks(registry)
+
+    modules = args.task_modules
+    if modules is None:
+        modules = [
+            item.strip()
+            for item in os.environ.get("RELAY_WORKER_TASK_MODULES", "").split(",")
+            if item.strip()
+        ]
+    for module_name in modules:
+        module = importlib.import_module(module_name)
+        register = getattr(module, "register_tasks", None)
+        if not callable(register):
+            parser.error(f"Task module '{module_name}' does not expose register_tasks(registry).")
+        register(registry)
     runtime = WorkerRuntime(
         WorkerRuntimeConfig(
             name=args.name,

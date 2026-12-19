@@ -12,7 +12,6 @@ services:
     dockerfilePath: ./Dockerfile.render
     healthCheckPath: /health/live
     autoDeployTrigger: commit
-    maxShutdownDelaySeconds: 30
     envVars:
       - key: RELAY_ENV
         value: production
@@ -25,7 +24,7 @@ services:
       - key: RELAY_ALLOWED_HOSTS
         value: '["*.onrender.com", "localhost", "127.0.0.1"]'
       - key: RELAY_CORS_ORIGINS
-        value: '["https://your-frontend.vercel.app"]'
+        sync: false # JSON list, e.g. ["https://your-frontend.vercel.app"]
       - key: RELAY_METRICS_TOKEN
         generateValue: true
       - key: RELAY_BOOTSTRAP_API_KEY

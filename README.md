@@ -2,16 +2,22 @@
 
 Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
 
-The project is being built in ten deliberate phases. **The repository currently targets Phase 9: Performance & Scalability.** Production hardening is not implemented yet.
+The project has completed its ten planned development phases. **The repository is currently at Phase 10: Production Readiness & Deployment.** It is prepared for deployment with the documented residual risks; no public release has been published.
 
-## Phase 9 scope
+## Phase 10 scope
 
-- Reproducible service and API benchmark harness with stored JSON results.
-- Explicit database pool configuration and bounded queue-name caching.
-- Bulk queue statistics and multi-job assignment lookup to remove dashboard N+1 calls.
-- Measured analysis of job operations, concurrency, scheduler, workflow startup, and API latency.
-- Honest before/after reporting: optimizations without demonstrated benefit are documented and their defaults reconsidered.
-- Performance and deployment-planning documentation in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- Production-readiness audit with severity-classified findings.
+- Strict production configuration validation and a complete environment template.
+- Security headers, trusted-host enforcement, request-size limits, and hardened authentication boundaries.
+- Multi-stage non-root backend container with health checks.
+- Production Compose stack with required secrets, internal data services, migration gating, and worker profile.
+- `relay-admin` bootstrap CLI and pluggable worker task modules.
+- CI for backend, frontend, both SDKs, and Compose configuration.
+- Dependency audits across Python and npm ecosystems.
+- Verified PostgreSQL logical backup/restore and Redis outage behavior.
+- Deployment, operations, security, backup, and release documentation.
+
+See [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/OPERATIONS.md](docs/OPERATIONS.md), and [docs/SECURITY.md](docs/SECURITY.md).
 
 The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
 

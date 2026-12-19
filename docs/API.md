@@ -107,6 +107,8 @@ Supports `q` (name search) and `is_active` filters.
 
 Ordered by name ascending. Returns a `QueuePage`.
 
+`GET /api/v1/queues/statistics` returns status counts for every queue in one response, for dashboards that would otherwise issue one request per queue.
+
 ### Get a queue
 
 `GET /api/v1/queues/{queue_id}` → `200` or `404`.
@@ -254,7 +256,7 @@ Allowed from `PENDING` or `QUEUED`. Returns the updated job with `cancelled_at`.
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/v1/recovery/summary` | Counts of retry-wait jobs, active/expired/overdue assignments, dead letters, unhealthy and offline workers. |
-| `GET` | `/api/v1/assignments` | Inspect assignments; filter by `status`, `worker_id`, `job_id`. |
+| `GET` | `/api/v1/assignments` | Inspect assignments; filter by `status`, `worker_id`, `job_id`, or repeated `job_ids`. |
 | `GET` | `/api/v1/retries` | List `RETRY_WAIT` jobs ordered by next activation. |
 | `GET` | `/api/v1/jobs/{job_id}/attempts` | Paginated attempt history. |
 | `GET` | `/api/v1/jobs/{job_id}/attempts/{attempt_id}` | Specific attempt with result, error, and metadata. |
@@ -275,6 +277,8 @@ Worker protocol endpoints live under `/internal/v1` and are documented in [WORKE
 ### List workers
 
 `GET /api/v1/workers?status=ONLINE&limit=20&offset=0` → `200`
+
+Supports `status` and `q` (worker name or hostname) filters.
 
 Returns a `WorkerPage`. The optional `status` filter accepts `STARTING`, `ONLINE`, `BUSY`, `DRAINING`, `OFFLINE`, or `UNHEALTHY`.
 

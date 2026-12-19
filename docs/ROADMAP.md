@@ -125,6 +125,8 @@ Relay is delivered in ten phases. Each phase has a single responsibility and mus
 
 ## Phase 10 — Production Readiness
 
+**Status:** implemented with documented residual risks.
+
 **Outcome:** a secure and operable production release.
 
 - Authentication, authorization, and secret management.

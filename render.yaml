@@ -1,4 +1,5 @@
 # Render Blueprint for a zero-cost demonstration deployment.
+# The Next.js dashboard is deployed separately on Vercel Hobby.
 # Only Free web services are declared: Render does not offer free background
 # workers, so the API image runs the worker through supervisord.
 services:
@@ -24,11 +25,11 @@ services:
       - key: RELAY_ALLOWED_HOSTS
         value: '["*.onrender.com", "localhost", "127.0.0.1"]'
       - key: RELAY_CORS_ORIGINS
-        value: '["https://relay-frontend.onrender.com"]'
+        value: '["https://your-frontend.vercel.app"]'
       - key: RELAY_METRICS_TOKEN
         generateValue: true
       - key: RELAY_BOOTSTRAP_API_KEY
-        sync: false # rk_... generated locally; also used by the frontend
+        sync: false # rk_... generated locally; also used by the Vercel frontend
       - key: RELAY_WORKER_TASK_MODULES
         value: relay.worker.examples # DEMONSTRATION ONLY - replace with your task module
       - key: RELAY_WORKER_QUEUES
@@ -47,21 +48,3 @@ services:
         value: json
       - key: RELAY_WEBHOOK_ALLOW_PRIVATE_NETWORKS
         value: "false"
-
-  - type: web
-    name: relay-frontend
-    runtime: docker
-    plan: free
-    region: oregon
-    rootDir: frontend
-    dockerfilePath: ./Dockerfile
-    healthCheckPath: /
-    autoDeployTrigger: commit
-    maxShutdownDelaySeconds: 30
-    envVars:
-      - key: RELAY_API_URL
-        sync: false # https://<your-api-service>.onrender.com
-      - key: RELAY_API_KEY
-        sync: false # same rk_... value as RELAY_BOOTSTRAP_API_KEY
-      - key: RELAY_API_TIMEOUT_MS
-        value: "90000" # tolerate Render free cold starts

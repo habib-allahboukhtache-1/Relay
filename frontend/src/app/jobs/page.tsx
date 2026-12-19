@@ -30,13 +30,18 @@ function isoUtc(value?: string): string | undefined {
   return `${withSeconds}Z`
 }
 
-async function latestAssignment(jobId: string): Promise<Assignment | null> {
+async function latestAssignments(jobIds: string[]): Promise<Map<string, Assignment>> {
+  const byJob = new Map<string, Assignment>()
+  if (jobIds.length === 0) return byJob
   try {
-    const page = await fetchAssignments({ job_id: jobId, limit: 1 })
-    return page.items[0] ?? null
+    const page = await fetchAssignments({ job_ids: jobIds, limit: 100 })
+    for (const assignment of page.items) {
+      if (!byJob.has(assignment.job_id)) byJob.set(assignment.job_id, assignment)
+    }
   } catch {
-    return null
+    // The jobs table remains useful without assignment enrichment.
   }
+  return byJob
 }
 
 export default async function JobsPage({
@@ -74,10 +79,9 @@ export default async function JobsPage({
     error = 'Jobs could not be loaded from the Relay API.'
   }
   const queueNames = new Map(queues.map((queue) => [queue.id, queue.name]))
-  const assignments = jobs
-    ? await Promise.all(jobs.items.map(async (job) => [job.id, await latestAssignment(job.id)] as const))
-    : []
-  const assignmentByJob = new Map(assignments)
+  const assignmentByJob = jobs
+    ? await latestAssignments(jobs.items.map((job) => job.id))
+    : new Map<string, Assignment>()
 
   return (
     <AppShell>

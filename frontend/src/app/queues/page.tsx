@@ -8,17 +8,9 @@ import {
   Pagination,
   StatusBadge,
 } from '@/components/ui'
-import { fetchQueueStats, fetchQueues, type QueueStats } from '@/lib/control-plane-api'
+import { fetchAllQueueStats, fetchQueues, type QueueStats } from '@/lib/control-plane-api'
 
 export const dynamic = 'force-dynamic'
-
-async function safeStats(queueId: string): Promise<QueueStats | null> {
-  try {
-    return await fetchQueueStats(queueId)
-  } catch {
-    return null
-  }
-}
 
 export default async function QueuesPage({
   searchParams,
@@ -29,21 +21,24 @@ export default async function QueuesPage({
   const limit = Math.min(100, Math.max(1, Number(params.limit ?? 20)))
   const offset = Math.max(0, Number(params.offset ?? 0))
   let page: Awaited<ReturnType<typeof fetchQueues>> | null = null
+  let allStats: QueueStats[] = []
   let error: string | null = null
   try {
-    page = await fetchQueues({
-      limit,
-      offset,
-      ...(params.q ? { q: params.q } : {}),
-      ...(params.is_active ? { is_active: params.is_active === 'true' } : {}),
-    })
+    const [queuePage, stats] = await Promise.all([
+      fetchQueues({
+        limit,
+        offset,
+        ...(params.q ? { q: params.q } : {}),
+        ...(params.is_active ? { is_active: params.is_active === 'true' } : {}),
+      }),
+      fetchAllQueueStats(),
+    ])
+    page = queuePage
+    allStats = stats
   } catch {
     error = 'Queues could not be loaded from the Relay API.'
   }
-  const stats = page
-    ? await Promise.all(page.items.map(async (queue) => [queue.id, await safeStats(queue.id)] as const))
-    : []
-  const byQueue = new Map(stats)
+  const byQueue = new Map(allStats.map((stat) => [stat.queue_id, stat]))
 
   return (
     <AppShell>

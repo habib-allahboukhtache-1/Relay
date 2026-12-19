@@ -178,12 +178,16 @@ export interface WebhookDelivery {
   created_at: string
 }
 
-type QueryValue = string | number | boolean | null | undefined
+type QueryValue = string | number | boolean | null | undefined | string[]
 
 function queryString(params: Record<string, QueryValue>): string {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+    if (Array.isArray(value)) {
+      for (const item of value) search.append(key, item)
+    } else if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value))
+    }
   }
   const encoded = search.toString()
   return encoded ? `?${encoded}` : ''
@@ -269,6 +273,10 @@ export function fetchQueueStats(queueId: string): Promise<QueueStats> {
   return fetchJson<QueueStats>(`/api/v1/queues/${queueId}/stats`)
 }
 
+export function fetchAllQueueStats(): Promise<QueueStats[]> {
+  return fetchJson<QueueStats[]>('/api/v1/queues/statistics')
+}
+
 export function fetchQueueJobs(
   queueId: string,
   params: { status?: string; order_by?: string; limit?: number; offset?: number } = {},
@@ -299,6 +307,7 @@ export function fetchWorkerAssignments(workerId: string): Promise<Page<Assignmen
 
 export function fetchAssignments(params: {
   job_id?: string
+  job_ids?: string[]
   worker_id?: string
   status?: string
   limit?: number

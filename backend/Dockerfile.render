@@ -1,0 +1,56 @@
+# Demo all-in-one image for Render Free Web Services.
+# Runs the FastAPI API, worker runtime, scheduler, recovery, and webhook
+# maintenance in one 512 MB container through supervisord.
+
+FROM python:3.12-slim AS builder
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+
+WORKDIR /app
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY src ./src
+RUN uv sync --frozen --no-dev
+
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/app/.venv/bin:$PATH"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends supervisor \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system relay \
+    && useradd --system --gid relay --home-dir /app --shell /usr/sbin/nologin relay
+
+WORKDIR /app
+COPY --from=builder --chown=relay:relay /app/.venv /app/.venv
+COPY --from=builder --chown=relay:relay /app/src /app/src
+COPY --chown=relay:relay alembic.ini ./
+COPY --chown=relay:relay alembic ./alembic
+COPY --chown=relay:relay deploy/render/supervisord.conf /etc/supervisor/conf.d/relay.conf
+COPY --chown=relay:relay deploy/render/entrypoint.sh /usr/local/bin/relay-entrypoint
+COPY --chown=relay:relay deploy/render/start-api.sh /usr/local/bin/relay-start-api
+COPY --chown=relay:relay deploy/render/start-worker.sh /usr/local/bin/relay-start-worker
+COPY --chown=relay:relay deploy/render/monitor.py /usr/local/bin/relay-monitor
+
+RUN chmod 0755 \
+    /usr/local/bin/relay-entrypoint \
+    /usr/local/bin/relay-start-api \
+    /usr/local/bin/relay-start-worker \
+    /usr/local/bin/relay-monitor \
+    && mkdir -p /tmp/supervisor \
+    && chown -R relay:relay /etc/supervisor/conf.d /tmp/supervisor
+
+USER relay
+EXPOSE 10000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','10000')+'/health/live', timeout=3)"
+
+ENTRYPOINT ["/usr/local/bin/relay-entrypoint"]

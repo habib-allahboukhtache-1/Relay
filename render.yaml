@@ -1,0 +1,67 @@
+# Render Blueprint for a zero-cost demonstration deployment.
+# Only Free web services are declared: Render does not offer free background
+# workers, so the API image runs the worker through supervisord.
+services:
+  - type: web
+    name: relay-api
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: backend
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /health/live
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: RELAY_ENV
+        value: production
+      - key: RELAY_DATABASE_URL
+        sync: false # Neon direct connection, postgresql+asyncpg://...?sslmode=require
+      - key: RELAY_REDIS_URL
+        sync: false # Upstash rediss:// TLS URL
+      - key: RELAY_REQUIRE_API_AUTH
+        value: "true"
+      - key: RELAY_ALLOWED_HOSTS
+        value: '["*.onrender.com", "localhost", "127.0.0.1"]'
+      - key: RELAY_CORS_ORIGINS
+        value: '["https://relay-frontend.onrender.com"]'
+      - key: RELAY_METRICS_TOKEN
+        generateValue: true
+      - key: RELAY_BOOTSTRAP_API_KEY
+        sync: false # rk_... generated locally; also used by the frontend
+      - key: RELAY_WORKER_TASK_MODULES
+        value: relay.worker.examples # DEMONSTRATION ONLY - replace with your task module
+      - key: RELAY_WORKER_QUEUES
+        value: email
+      - key: RELAY_WORKER_CONCURRENCY
+        value: "2"
+      - key: RELAY_WORKER_POLL_INTERVAL
+        value: "1"
+      - key: RELAY_API_RATE_LIMIT_PER_MINUTE
+        value: "120"
+      - key: RELAY_DB_POOL_SIZE
+        value: "3"
+      - key: RELAY_DB_MAX_OVERFLOW
+        value: "5"
+      - key: RELAY_LOG_FORMAT
+        value: json
+      - key: RELAY_WEBHOOK_ALLOW_PRIVATE_NETWORKS
+        value: "false"
+
+  - type: web
+    name: relay-frontend
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: RELAY_API_URL
+        sync: false # https://<your-api-service>.onrender.com
+      - key: RELAY_API_KEY
+        sync: false # same rk_... value as RELAY_BOOTSTRAP_API_KEY
+      - key: RELAY_API_TIMEOUT_MS
+        value: "90000" # tolerate Render free cold starts

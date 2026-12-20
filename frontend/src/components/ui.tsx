@@ -34,12 +34,12 @@ export function StatusBadge({ status, className }: { status: string | null; clas
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+        'inline-flex items-center gap-1.5 rounded-full border bg-surface-raised/50 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em]',
         STATUS_TONES[label] ?? 'border-border text-muted-foreground',
         className,
       )}
     >
-      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />
+      <span aria-hidden="true" className="signal-dot h-1.5 w-1.5 rounded-full bg-current" />
       {label}
     </span>
   )
@@ -59,8 +59,13 @@ export function PageHeader({
   return (
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div className="space-y-2">
-        {eyebrow ? <p className="font-mono text-xs text-primary">{eyebrow}</p> : null}
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        {eyebrow ? (
+          <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-primary">
+            <span aria-hidden="true" className="signal-dot h-1.5 w-1.5 rounded-full bg-primary" />
+            {eyebrow}
+          </p>
+        ) : null}
+        <h1 className="text-3xl font-semibold tracking-[-0.045em] md:text-[2.15rem]">{title}</h1>
         {description ? (
           <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{description}</p>
         ) : null}
@@ -90,26 +95,29 @@ export function MetricCard({
           ? 'text-destructive'
           : 'text-foreground'
   return (
-    <div className="rounded-md border border-border bg-surface px-4 py-3">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn('mt-1 font-mono text-xl tabular-nums', toneClass)}>{value}</p>
-      {hint ? <p className="text-[11px] text-muted-foreground">{hint}</p> : null}
+    <div className="glass-card rounded-lg px-4 py-3.5">
+      <p className="technical-label">{label}</p>
+      <p className={cn('mt-2 font-mono text-2xl tabular-nums tracking-tight', toneClass)}>{value}</p>
+      {hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null}
     </div>
   )
 }
 
 export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
-    <div className="rounded-md border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+    <div className="rounded-lg border border-dashed border-border bg-surface/35 px-4 py-8 text-center text-sm text-muted-foreground backdrop-blur-sm">
       <p className="font-medium text-foreground">{title}</p>
-      {description ? <p className="mt-1 text-xs">{description}</p> : null}
+      {description ? <p className="mx-auto mt-1 max-w-lg text-xs">{description}</p> : null}
     </div>
   )
 }
 
 export function ErrorState({ message }: { message: string }) {
   return (
-    <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+    <div
+      role="alert"
+      className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive backdrop-blur-sm"
+    >
       {message}
     </div>
   )
@@ -120,7 +128,7 @@ export function Notice({ message, tone }: { message: string; tone: 'success' | '
     <div
       role="status"
       className={cn(
-        'rounded-md border px-4 py-2 text-sm',
+        'rounded-lg border px-4 py-2.5 text-sm backdrop-blur-sm',
         tone === 'success'
           ? 'border-primary/40 bg-primary/10 text-primary'
           : 'border-destructive/40 bg-destructive/10 text-destructive',
@@ -143,7 +151,7 @@ export function SectionHeader({
   return (
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-lg font-semibold tracking-[-0.02em]">{title}</h2>
         {description ? <p className="mt-1 text-xs text-muted-foreground">{description}</p> : null}
       </div>
       {actions}
@@ -176,8 +184,11 @@ export function Pagination({
   const page = Math.floor(offset / limit) + 1
   const pages = Math.max(1, Math.ceil(total / limit))
   return (
-    <nav aria-label="Pagination" className="flex flex-wrap items-center justify-between gap-3 text-sm">
-      <span className="text-xs text-muted-foreground">
+    <nav
+      aria-label="Pagination"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface/40 px-3 py-2 text-sm backdrop-blur-sm"
+    >
+      <span className="font-mono text-[11px] text-muted-foreground">
         {total} records · page {page} of {pages}
       </span>
       <span className="flex items-center gap-3">
@@ -203,8 +214,8 @@ export function Pagination({
 export function JsonBlock({ value, label }: { value: unknown; label: string }) {
   return (
     <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <pre className="max-h-72 overflow-auto rounded-md border border-border bg-background p-3 font-mono text-[11px] leading-relaxed">
+      <p className="technical-label">{label}</p>
+      <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-background/60 p-3 font-mono text-[11px] leading-relaxed backdrop-blur-sm">
         {value === null || value === undefined ? 'null' : JSON.stringify(value, null, 2)}
       </pre>
     </div>

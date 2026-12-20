@@ -18,7 +18,7 @@ export function ThemeToggle() {
     <div
       role="group"
       aria-label="Color theme"
-      className="flex items-center gap-1 rounded-sm border border-border bg-surface p-1"
+      className="flex items-center gap-0.5 rounded-full border border-border bg-surface/60 p-1 backdrop-blur"
     >
       {options.map(({ value, label, icon: Icon }) => (
         <button
@@ -28,9 +28,10 @@ export function ThemeToggle() {
           aria-pressed={theme === value}
           onClick={() => setTheme(value)}
           className={cn(
-            'flex h-7 w-7 items-center justify-center rounded-[4px] text-muted-foreground transition-colors',
+            'flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-all',
             'hover:bg-surface-raised hover:text-foreground',
-            theme === value && 'bg-surface-raised text-primary',
+            theme === value &&
+              'bg-primary/15 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]',
           )}
         >
           <Icon size={14} aria-hidden="true" />

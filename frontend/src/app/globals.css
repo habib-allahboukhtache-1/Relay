@@ -3,59 +3,80 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-background: #f4f7fb;
-  --color-foreground: #152235;
-  --color-surface: #ffffff;
-  --color-surface-raised: #eaf0f7;
-  --color-muted: #eaf0f7;
-  --color-muted-foreground: #53657c;
-  --color-border: #d5e0ec;
-  --color-input: #d5e0ec;
-  --color-ring: #0f9f75;
-  --color-primary: #0f9f75;
+  --color-background: #eef4fb;
+  --color-foreground: #0f1b2b;
+  --color-surface: rgb(255 255 255 / 0.72);
+  --color-surface-raised: rgb(239 245 252 / 0.88);
+  --color-muted: rgb(230 238 247 / 0.8);
+  --color-muted-foreground: #56697f;
+  --color-border: rgb(16 34 56 / 0.12);
+  --color-input: rgb(16 34 56 / 0.16);
+  --color-ring: #0b8f6a;
+  --color-primary: #0b8f6a;
   --color-primary-foreground: #ffffff;
   --color-secondary: #2563c9;
   --color-secondary-foreground: #ffffff;
   --color-info: #2563c9;
   --color-info-foreground: #ffffff;
-  --color-success: #0f9f75;
+  --color-success: #0b8f6a;
   --color-success-foreground: #ffffff;
-  --color-warning: #a96400;
+  --color-warning: #9a6200;
   --color-warning-foreground: #ffffff;
-  --color-destructive: #c83c48;
+  --color-destructive: #c33a4a;
   --color-destructive-foreground: #ffffff;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-full: 9999px;
 }
 
 .dark {
-  --color-background: #080e1a;
-  --color-foreground: #e7eef8;
-  --color-surface: #0d1624;
-  --color-surface-raised: #111d2e;
-  --color-muted: #111d2e;
-  --color-muted-foreground: #8fa2bb;
-  --color-border: #1c2b40;
-  --color-input: #1c2b40;
-  --color-ring: #4fd1a5;
+  --color-background: #050a12;
+  --color-foreground: #edf4fb;
+  --color-surface: rgb(14 25 40 / 0.66);
+  --color-surface-raised: rgb(25 42 62 / 0.78);
+  --color-muted: rgb(21 35 52 / 0.7);
+  --color-muted-foreground: #93a7bd;
+  --color-border: rgb(150 180 210 / 0.16);
+  --color-input: rgb(150 180 210 / 0.22);
+  --color-ring: #5ee0b6;
   --color-primary: #4fd1a5;
-  --color-primary-foreground: #06130e;
-  --color-secondary: #75a7ff;
-  --color-secondary-foreground: #06101f;
-  --color-info: #75a7ff;
-  --color-info-foreground: #06101f;
+  --color-primary-foreground: #04120d;
+  --color-secondary: #7ba6ff;
+  --color-secondary-foreground: #04101f;
+  --color-info: #7ba6ff;
+  --color-info-foreground: #04101f;
   --color-success: #4fd1a5;
-  --color-success-foreground: #06130e;
-  --color-warning: #e8ad4a;
+  --color-success-foreground: #04120d;
+  --color-warning: #f0b45e;
   --color-warning-foreground: #1b1203;
-  --color-destructive: #f2777a;
+  --color-destructive: #f47c86;
   --color-destructive-foreground: #1d0708;
+}
+
+:root {
+  --grid-line: rgb(16 34 56 / 0.05);
+  --glass-top: rgb(255 255 255 / 0.8);
+  --glass-bottom: rgb(255 255 255 / 0.52);
+  --glass-inset: rgb(255 255 255 / 0.95);
+  --glass-shadow: 0 30px 60px -42px rgb(16 34 56 / 0.45);
+  --card-top: rgb(255 255 255 / 0.74);
+  --card-bottom: rgb(255 255 255 / 0.5);
+}
+
+.dark {
+  --grid-line: rgb(150 180 210 / 0.055);
+  --glass-top: rgb(255 255 255 / 0.055);
+  --glass-bottom: rgb(255 255 255 / 0.012);
+  --glass-inset: rgb(255 255 255 / 0.08);
+  --glass-shadow: 0 32px 70px -45px rgb(0 0 0 / 0.95);
+  --card-top: rgb(255 255 255 / 0.045);
+  --card-bottom: rgb(255 255 255 / 0.01);
 }
 
 @layer base {
@@ -63,16 +84,102 @@
     border-color: var(--color-border);
   }
 
-  body {
+  html {
     background-color: var(--color-background);
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-background);
+    background-image:
+      radial-gradient(
+        1100px 720px at 6% -8%,
+        color-mix(in oklab, var(--color-primary) 13%, transparent),
+        transparent 64%
+      ),
+      radial-gradient(
+        980px 680px at 100% 0%,
+        color-mix(in oklab, var(--color-secondary) 12%, transparent),
+        transparent 62%
+      ),
+      radial-gradient(
+        900px 640px at 48% 112%,
+        color-mix(in oklab, var(--color-primary) 5%, transparent),
+        transparent 70%
+      );
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    content: "";
+    pointer-events: none;
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at center, black 20%, transparent 82%);
+  }
+
+  ::selection {
+    color: var(--color-foreground);
+    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
   }
 
   :focus-visible {
     outline: 2px solid var(--color-ring);
-    outline-offset: 2px;
+    outline-offset: 3px;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease,
+      box-shadow 150ms ease,
+      opacity 150ms ease;
+  }
+
+  tbody tr {
+    transition: background-color 140ms ease;
+  }
+
+  tbody tr:hover {
+    background: color-mix(in oklab, var(--color-primary) 4%, transparent);
+  }
+
+  input,
+  select,
+  textarea {
+    color-scheme: light;
+  }
+
+  .dark input,
+  .dark select,
+  .dark textarea {
+    color-scheme: dark;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-clip: content-box;
+    background-color: var(--color-input);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -82,5 +189,104 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+@layer components {
+  .glass-panel {
+    border: 1px solid var(--color-border);
+    background: linear-gradient(150deg, var(--glass-top), var(--glass-bottom));
+    box-shadow:
+      inset 0 1px 0 var(--glass-inset),
+      var(--glass-shadow);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+  }
+
+  .glass-card {
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    background: linear-gradient(155deg, var(--card-top), var(--card-bottom));
+    box-shadow:
+      inset 0 1px 0 var(--glass-inset),
+      0 18px 40px -32px rgb(0 0 0 / 0.8);
+    transition:
+      border-color 160ms ease,
+      box-shadow 160ms ease,
+      transform 160ms ease;
+  }
+
+  .glass-card::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background: radial-gradient(
+      420px 160px at 8% 0%,
+      color-mix(in oklab, var(--color-primary) 8%, transparent),
+      transparent 70%
+    );
+  }
+
+  .glass-card:hover {
+    border-color: color-mix(in oklab, var(--color-primary) 32%, var(--color-border));
+    box-shadow:
+      inset 0 1px 0 var(--glass-inset),
+      0 22px 50px -32px rgb(0 0 0 / 0.85);
+    transform: translateY(-1px);
+  }
+
+  .technical-label {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+  }
+
+  .nav-link-active {
+    border: 1px solid color-mix(in oklab, var(--color-primary) 28%, transparent);
+    background: linear-gradient(
+      90deg,
+      color-mix(in oklab, var(--color-primary) 16%, transparent),
+      color-mix(in oklab, var(--color-primary) 3%, transparent)
+    );
+    box-shadow:
+      inset 2px 0 0 var(--color-primary),
+      0 8px 24px -18px color-mix(in oklab, var(--color-primary) 70%, transparent);
+  }
+
+  .signal-dot {
+    box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 16%, transparent);
+  }
+}
+
+@layer components {
+  .react-flow__controls {
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: 0 12px 30px -24px rgb(0 0 0 / 0.9);
+  }
+
+  .react-flow__controls-button {
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-raised);
+    color: var(--color-foreground);
+  }
+
+  .react-flow__controls-button:hover {
+    background: color-mix(in oklab, var(--color-primary) 12%, var(--color-surface-raised));
+  }
+
+  .react-flow__controls-button svg {
+    fill: currentColor;
+  }
+
+  .react-flow__attribution {
+    background: transparent;
+    color: var(--color-muted-foreground);
+    font-size: 9px;
   }
 }

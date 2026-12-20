@@ -44,23 +44,41 @@ function RelayNodeView({ data }: NodeProps<RelayNode>) {
     : { label: 'Not executed', className: 'border-border text-muted-foreground' }
 
   return (
-    <div className="w-56 rounded-md border border-border bg-surface px-3 py-2 shadow-sm">
-      <Handle type="target" position={Position.Left} className="!bg-border" />
+    <div
+      className={cn(
+        'relative w-60 overflow-hidden rounded-xl border border-border bg-surface/80 px-3.5 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_20px_50px_-32px_rgba(0,0,0,0.9)] backdrop-blur-xl',
+        data.status === 'FAILED' && 'border-destructive/50',
+        data.status === 'COMPLETED' && 'border-primary/40',
+      )}
+    >
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent"
+      />
+      <Handle
+        type="target"
+        position={Position.Left}
+        className="!h-2 !w-2 !border-0 !bg-primary"
+      />
       <div className="flex items-start justify-between gap-2">
         <p className="truncate text-sm font-medium">{data.name}</p>
         <span
           className={cn(
-            'shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium',
+            'shrink-0 rounded-full border bg-surface-raised/60 px-2 py-0.5 font-mono text-[9px] font-medium uppercase tracking-[0.08em]',
             meta.className,
           )}
         >
           {meta.label}
         </span>
       </div>
-      <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+      <p className="mt-1.5 truncate font-mono text-[11px] text-muted-foreground">
         {data.taskType}
       </p>
-      <Handle type="source" position={Position.Right} className="!bg-border" />
+      <Handle
+        type="source"
+        position={Position.Right}
+        className="!h-2 !w-2 !border-0 !bg-secondary"
+      />
     </div>
   )
 }
@@ -106,8 +124,11 @@ function toFlow(graph: WorkflowGraphData): { nodes: RelayNode[]; edges: Edge[] }
     id: `${edge.source}-${edge.target}`,
     source: edge.source,
     target: edge.target,
-    markerEnd: { type: MarkerType.ArrowClosed },
-    style: { stroke: 'var(--color-border)' },
+    markerEnd: { type: MarkerType.ArrowClosed, color: 'var(--color-secondary)' },
+    style: {
+      stroke: 'color-mix(in oklab, var(--color-secondary) 42%, transparent)',
+      strokeWidth: 1.5,
+    },
   }))
 
   return { nodes, edges }
@@ -119,15 +140,15 @@ export function WorkflowGraph({ graph }: { graph: WorkflowGraphData }) {
 
   if (graph.nodes.length === 0) {
     return (
-      <div className="rounded-md border border-border bg-surface p-6 text-sm text-muted-foreground">
+      <div className="rounded-lg border border-dashed border-border bg-surface/35 p-6 text-sm text-muted-foreground backdrop-blur-sm">
         This workflow version has no steps.
       </div>
     )
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
-      <div className="h-[460px] overflow-hidden rounded-md border border-border bg-surface">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_270px]">
+      <div className="h-[460px] overflow-hidden rounded-xl border border-border bg-surface/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] backdrop-blur-sm">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -139,31 +160,31 @@ export function WorkflowGraph({ graph }: { graph: WorkflowGraphData }) {
           onNodeClick={(_, node) => setSelected(node as RelayNode)}
           onPaneClick={() => setSelected(null)}
         >
-          <Background gap={20} size={1} color="var(--color-border)" />
+          <Background gap={22} size={1} color="var(--color-border)" />
           <Controls showInteractive={false} />
         </ReactFlow>
       </div>
-      <aside className="rounded-md border border-border bg-surface p-4">
+      <aside className="glass-panel rounded-xl p-4">
         <h3 className="text-sm font-semibold">Step inspection</h3>
         {selected ? (
           <dl className="mt-3 space-y-3 text-sm">
             <div>
-              <dt className="text-xs text-muted-foreground">Step</dt>
-              <dd className="font-medium">{selected.data.name}</dd>
+              <dt className="technical-label">Step</dt>
+              <dd className="mt-1 font-medium">{selected.data.name}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Task type</dt>
-              <dd className="font-mono text-xs">{selected.data.taskType}</dd>
+              <dt className="technical-label">Task type</dt>
+              <dd className="mt-1 font-mono text-xs">{selected.data.taskType}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Execution status</dt>
-              <dd className="text-xs">
+              <dt className="technical-label">Execution status</dt>
+              <dd className="mt-1 text-xs">
                 {selected.data.status ?? 'Not executed in this version'}
               </dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Step ID</dt>
-              <dd className="break-all font-mono text-xs">{selected.id}</dd>
+              <dt className="technical-label">Step ID</dt>
+              <dd className="mt-1 break-all font-mono text-xs">{selected.id}</dd>
             </div>
           </dl>
         ) : (

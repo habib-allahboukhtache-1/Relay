@@ -44,7 +44,7 @@ export function CreateApiKeyForm() {
   const [state, action, pending] = useActionState(createApiKeyAction, initialState)
 
   return (
-    <form action={action} className="space-y-3 rounded-md border border-border bg-surface p-4">
+    <form action={action} className="glass-card space-y-3 rounded-lg p-4">
       <h3 className="text-sm font-semibold">Create an API key</h3>
       <label className="block space-y-1 text-xs text-muted-foreground">
         Name

@@ -37,7 +37,7 @@ export function ConfirmSubmit({
       <dialog
         ref={dialogRef}
         aria-labelledby={titleId}
-        className="m-auto w-full max-w-md rounded-md border border-border bg-surface p-5 text-foreground shadow-xl backdrop:bg-black/60"
+        className="glass-panel m-auto w-full max-w-md rounded-xl p-5 text-foreground shadow-xl backdrop:bg-black/60"
       >
         <h2 id={titleId} className="text-base font-semibold">
           {title}

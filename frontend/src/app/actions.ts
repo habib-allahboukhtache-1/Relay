@@ -318,7 +318,6 @@ export async function signupAction(
       email: String(formData.get('email') || ''),
       password: String(formData.get('password') || ''),
       display_name: String(formData.get('display_name') || ''),
-      invite_code: String(formData.get('invite_code') || '') || null,
     })
     await setSessionCookie(result.session_token, result.expires_at)
   } catch (error) {

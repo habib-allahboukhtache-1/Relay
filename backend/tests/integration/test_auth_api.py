@@ -5,25 +5,24 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from relay.core.config import settings
 from relay.models.identity import UserSession
 from tests.integration.support import requires_database
 
 pytestmark = requires_database
 
 
-async def signup(client: AsyncClient, email: str, *, code: str | None = None):
-    body = {
-        "email": email,
-        "password": "correct horse battery staple",
-        "display_name": "Relay Operator",
-    }
-    if code is not None:
-        body["invite_code"] = code
-    return await client.post("/api/v1/auth/signup", json=body)
+async def signup(client: AsyncClient, email: str):
+    return await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email,
+            "password": "correct horse battery staple",
+            "display_name": "Relay Operator",
+        },
+    )
 
 
-async def test_first_user_signup_login_me_and_logout(api_client: AsyncClient) -> None:
+async def test_signup_login_me_and_logout(api_client: AsyncClient) -> None:
     email = f"first-{uuid.uuid4().hex[:8]}@example.com"
     created = await signup(api_client, email)
     assert created.status_code == 201, created.text
@@ -55,33 +54,17 @@ async def test_first_user_signup_login_me_and_logout(api_client: AsyncClient) ->
     assert after.status_code == 401
 
 
-async def test_additional_signup_requires_configured_code(
-    api_client: AsyncClient, monkeypatch
-) -> None:
+async def test_signup_is_open_to_additional_users(api_client: AsyncClient) -> None:
     await signup(api_client, f"owner-{uuid.uuid4().hex[:8]}@example.com")
-    monkeypatch.setattr(settings, "signup_code", None)
-    closed = await signup(api_client, f"second-{uuid.uuid4().hex[:8]}@example.com")
-    assert closed.status_code == 403
-    assert closed.json()["code"] == "signup_closed"
-
-    monkeypatch.setattr(settings, "signup_code", "invite-123")
-    wrong = await signup(api_client, f"third-{uuid.uuid4().hex[:8]}@example.com", code="wrong")
-    assert wrong.status_code == 403
-    assert wrong.json()["code"] == "signup_code_invalid"
-
-    accepted = await signup(
-        api_client, f"fourth-{uuid.uuid4().hex[:8]}@example.com", code="invite-123"
-    )
-    assert accepted.status_code == 201
+    second = await signup(api_client, f"second-{uuid.uuid4().hex[:8]}@example.com")
+    assert second.status_code == 201, second.text
+    assert second.json()["session_token"]
 
 
-async def test_duplicate_email_and_short_password_are_rejected(
-    api_client: AsyncClient, monkeypatch
-) -> None:
+async def test_duplicate_email_and_short_password_are_rejected(api_client: AsyncClient) -> None:
     email = f"duplicate-{uuid.uuid4().hex[:8]}@example.com"
     assert (await signup(api_client, email)).status_code == 201
-    monkeypatch.setattr(settings, "signup_code", "invite-123")
-    duplicate = await signup(api_client, email, code="invite-123")
+    duplicate = await signup(api_client, email)
     assert duplicate.status_code == 409
     assert duplicate.json()["code"] == "email_already_exists"
 

@@ -26,7 +26,6 @@ async function createSession(
       email,
       password,
       display_name: 'UI Tester',
-      invite_code: process.env.RELAY_SIGNUP_CODE ?? 'relay-dev-signup',
     },
   })
   expect(response.ok(), await response.text()).toBeTruthy()

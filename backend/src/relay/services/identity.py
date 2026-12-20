@@ -1,10 +1,9 @@
 import asyncio
-import hmac
 from datetime import datetime, timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +13,6 @@ from relay.models.identity import User, UserSession
 from relay.services.clock import database_now
 from relay.services.errors import (
     EmailAlreadyExistsError,
-    SignupClosedError,
-    SignupCodeInvalidError,
     UserAuthenticationError,
     UserInactiveError,
 )
@@ -34,17 +31,9 @@ class IdentityService:
         email: str,
         password: str,
         display_name: str,
-        invite_code: str | None,
         user_agent: str | None = None,
         ip_address: str | None = None,
     ) -> tuple[User, str, datetime]:
-        existing_users = int(await self.session.scalar(select(func.count()).select_from(User)) or 0)
-        if existing_users > 0:
-            if settings.signup_code is None:
-                raise SignupClosedError("Signup is closed. Ask an operator for access.")
-            if not invite_code or not hmac.compare_digest(invite_code, settings.signup_code):
-                raise SignupCodeInvalidError("The signup code is invalid.")
-
         normalized = email.strip().lower()
         existing = await self.session.scalar(select(User).where(User.email == normalized))
         if existing is not None:

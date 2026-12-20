@@ -42,7 +42,6 @@ async def signup(body: SignupRequest, request: Request, session: SessionDep) -> 
         email=str(body.email),
         password=body.password,
         display_name=body.display_name,
-        invite_code=body.invite_code,
         user_agent=request.headers.get("User-Agent"),
         ip_address=_client_ip(request),
     )

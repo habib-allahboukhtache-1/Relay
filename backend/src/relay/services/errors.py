@@ -216,15 +216,5 @@ class UserInactiveError(UnauthorizedError):
     code = "user_inactive"
 
 
-class SignupClosedError(DomainError):
-    status_code = 403
-    code = "signup_closed"
-
-
-class SignupCodeInvalidError(DomainError):
-    status_code = 403
-    code = "signup_code_invalid"
-
-
 class EmailAlreadyExistsError(ConflictError):
     code = "email_already_exists"

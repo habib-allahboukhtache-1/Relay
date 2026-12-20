@@ -15,7 +15,6 @@ test('signup creates a session and logout clears it', async ({ page, request }) 
   await page.getByLabel('Display name').fill('Flow Tester')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
-  await page.getByLabel('Invite code').fill(process.env.RELAY_SIGNUP_CODE ?? 'relay-dev-signup')
   await page.getByRole('button', { name: 'Create account' }).click()
 
   // This assertion covers the whole chain: signup (bcrypt hashing ~1-3s),

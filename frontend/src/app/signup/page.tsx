@@ -15,8 +15,8 @@ export default function SignupPage() {
             <p className="technical-label">Create access</p>
             <h1 className="text-2xl font-semibold tracking-[-0.04em]">Join the console</h1>
             <p className="text-sm text-muted-foreground">
-              The first account bootstraps the workspace. Later accounts need the
-              deployment invite code when one is configured.
+              Create an account to start using Relay. Signup is open — no invite
+              code required.
             </p>
           </div>
           <AuthForm mode="signup" />

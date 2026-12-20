@@ -37,7 +37,6 @@ class Settings(BaseSettings):
     require_api_auth: bool = True
     rate_limit_enabled: bool = True
     api_rate_limit_per_minute: int = Field(default=600, ge=1, le=100_000)
-    signup_code: str | None = None
     session_ttl_hours: int = Field(default=168, ge=1, le=8760)
     auth_rate_limit_per_minute: int = Field(default=20, ge=1, le=1000)
     webhook_allow_private_networks: bool = False

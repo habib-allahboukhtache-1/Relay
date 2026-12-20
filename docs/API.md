@@ -73,12 +73,12 @@ Offset pagination is deterministic for a fixed ordering but is not a snapshot ac
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/v1/auth/signup` | Create the first account or an invited account |
+| `POST` | `/api/v1/auth/signup` | Create an account (open signup, no invite code) |
 | `POST` | `/api/v1/auth/login` | Create a session token |
 | `POST` | `/api/v1/auth/logout` | Revoke the current session |
 | `GET` | `/api/v1/auth/me` | Current user from a session cookie or bearer session token |
 
-The first account needs no invite code. Later accounts need the deployment's `RELAY_SIGNUP_CODE` when configured. These endpoints are separate from API-key-protected management routes. The dashboard stores the session in an HttpOnly cookie. All team-console users share one workspace; there is no tenant isolation yet. See [TEAM_CONSOLE.md](TEAM_CONSOLE.md).
+Signup is open: anyone can create an account, and auth endpoints are rate-limited per client IP. These endpoints are separate from API-key-protected management routes. The dashboard stores the session in an HttpOnly cookie. All team-console users currently share one workspace; per-user isolation is in progress. See [TEAM_CONSOLE.md](TEAM_CONSOLE.md).
 
 ## Queues
 

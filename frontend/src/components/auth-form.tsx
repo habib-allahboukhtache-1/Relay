@@ -59,20 +59,6 @@ export function AuthForm({
           </span>
         ) : null}
       </label>
-      {mode === 'signup' ? (
-        <label className="block space-y-1 text-xs text-muted-foreground">
-          Invite code
-          <input
-            name="invite_code"
-            maxLength={200}
-            className="block w-full rounded-lg border border-border bg-background/60 px-3 py-2 text-sm text-foreground backdrop-blur"
-          />
-          <span className="block text-[11px] text-muted-foreground">
-            Required after the first account when the deployment has a signup code.
-          </span>
-        </label>
-      ) : null}
-
       {state.error ? (
         <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {state.error}

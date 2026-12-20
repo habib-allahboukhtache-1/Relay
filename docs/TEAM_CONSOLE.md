@@ -11,8 +11,7 @@ Every signed-in user can operate the same Relay data: the same queues, jobs, wor
 - Email and display name, unique lowercase email.
 - Passwords are hashed with Argon2id; plaintext is never stored.
 - Accounts can be deactivated by an operator in the database.
-- The **first** account can sign up without a code.
-- Later accounts require the deployment's `RELAY_SIGNUP_CODE`, when configured. If no code is configured after the first user, signup is closed.
+- Signup is open: anyone can create an account. No invite code or approval is required.
 
 ## Sessions
 

@@ -210,7 +210,6 @@ RELAY_ALLOWED_HOSTS=["*.onrender.com", "localhost", "127.0.0.1"]
 RELAY_CORS_ORIGINS=["https://<your-frontend>.vercel.app"]
 RELAY_METRICS_TOKEN=<generated>
 RELAY_BOOTSTRAP_API_KEY=rk_...
-RELAY_SIGNUP_CODE=choose-a-strong-invite-code
 RELAY_WORKER_TASK_MODULES=relay.worker.examples
 RELAY_WORKER_QUEUES=email
 RELAY_WORKER_CONCURRENCY=2
@@ -263,7 +262,7 @@ Invoke-RestMethod -Uri "$api/api/v1/workers" -Headers @{ "X-API-Key" = $key }
 
 6. Deploy or redeploy Vercel with the API URL.
 7. Open the Vercel dashboard URL.
-8. Open `/signup` and create the first account. The first account needs no invite code. After that, additional accounts need `RELAY_SIGNUP_CODE` (set on Render) entered in the signup form.
+8. Open `/signup` and create your account. Signup is open — no invite code is required.
 
 ## 13. Health and smoke tests
 

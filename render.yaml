@@ -29,8 +29,6 @@ services:
         generateValue: true
       - key: RELAY_BOOTSTRAP_API_KEY
         sync: false # rk_... generated locally; also used by the Vercel frontend
-      - key: RELAY_SIGNUP_CODE
-        sync: false # required for accounts after the first; use a strong value
       - key: RELAY_WORKER_TASK_MODULES
         value: relay.worker.examples # DEMONSTRATION ONLY - replace with your task module
       - key: RELAY_WORKER_QUEUES

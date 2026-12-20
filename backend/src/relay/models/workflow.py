@@ -75,10 +75,21 @@ class FailureStrategy(StrEnum):
 
 class Workflow(TimestampMixin, Base):
     __tablename__ = "workflows"
-    __table_args__ = (CheckConstraint("latest_version >= 0", name="version_non_negative"),)
+    __table_args__ = (
+        CheckConstraint("latest_version >= 0", name="version_non_negative"),
+        UniqueConstraint(
+            "owner_id", "name", name="uq_workflows_owner_name", postgresql_nulls_not_distinct=True
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[WorkflowStatus] = mapped_column(
         Enum(

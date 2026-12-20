@@ -33,6 +33,12 @@ class TraceSpan(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     trace_id: Mapped[str] = mapped_column(String(32), nullable=False)
     span_id: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
     parent_span_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
@@ -140,10 +146,19 @@ class AlertRule(TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("window_seconds >= 0", name="window_non_negative"),
         CheckConstraint("cooldown_seconds >= 0", name="cooldown_non_negative"),
+        UniqueConstraint(
+            "owner_id", "name", name="uq_alert_rules_owner_name", postgresql_nulls_not_distinct=True
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     metric: Mapped[str] = mapped_column(String(50), nullable=False)
     operator: Mapped[str] = mapped_column(String(2), nullable=False)

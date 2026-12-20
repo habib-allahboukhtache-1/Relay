@@ -64,10 +64,19 @@ class Schedule(TimestampMixin, Base):
             "next_run_at",
             postgresql_where=text("enabled AND archived_at IS NULL"),
         ),
+        UniqueConstraint(
+            "owner_id", "name", name="uq_schedules_owner_name", postgresql_nulls_not_distinct=True
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     queue_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("queues.id", ondelete="RESTRICT"), nullable=False

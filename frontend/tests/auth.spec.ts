@@ -18,7 +18,12 @@ test('signup creates a session and logout clears it', async ({ page, request }) 
   await page.getByLabel('Invite code').fill(process.env.RELAY_SIGNUP_CODE ?? 'relay-dev-signup')
   await page.getByRole('button', { name: 'Create account' }).click()
 
-  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible()
+  // This assertion covers the whole chain: signup (bcrypt hashing ~1-3s),
+  // the 303 redirect, and the force-dynamic overview page fanning out to
+  // ~18 API calls. Under parallel worker load that exceeds the default 5s.
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible({
+    timeout: 20_000,
+  })
   await expect(page.getByText('Flow Tester').first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign out' }).first().click()
@@ -36,5 +41,7 @@ test('invalid login shows a useful error', async ({ page }) => {
   await page.getByLabel('Password').fill('wrong password')
   await page.getByRole('button', { name: 'Sign in' }).click()
 
-  await expect(page.getByRole('alert')).toContainText('Email or password is incorrect.')
+  // The real alert is a <p role="alert">; Next.js also renders an empty
+  // aria-live announcer div with role="alert", so scope to the paragraph.
+  await expect(page.locator('p[role="alert"]')).toContainText('Email or password is incorrect.')
 })

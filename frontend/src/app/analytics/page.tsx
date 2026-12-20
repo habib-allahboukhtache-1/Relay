@@ -1,4 +1,4 @@
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { Sparkline } from '@/components/sparkline'
 import { EmptyState, ErrorState, PageHeader } from '@/components/ui'
 import {
@@ -56,7 +56,7 @@ export default async function AnalyticsPage({
   const apiDown = loadedSeries.length === 0 && queues === null && workers === null
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <PageHeader eyebrow="OPERATIONS / ANALYTICS" title="Analytics" description="Historical windowed aggregates over jobs, retries, dead letters, execution latency, queue wait, API traffic, queues, workers, and workflows." />
@@ -153,6 +153,6 @@ export default async function AnalyticsPage({
           </div>
         </section>
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import {
   EmptyState,
   ErrorState,
@@ -41,7 +41,7 @@ export default async function QueuesPage({
   const byQueue = new Map(allStats.map((stat) => [stat.queue_id, stat]))
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <PageHeader
           eyebrow="ENGINE / QUEUES"
@@ -123,6 +123,6 @@ export default async function QueuesPage({
           </div>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

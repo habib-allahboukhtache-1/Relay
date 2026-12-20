@@ -20,6 +20,7 @@
 | `/observability/logs` | Persistent job-log search |
 | `/observability/traces/{traceId}` | Span tree and attribute inspection |
 | `/settings` | Appearance, API key lifecycle, webhook endpoints/deliveries, links to system surfaces |
+| `/login`, `/signup` | Team-console session entry; all signed-in users share one workspace |
 
 ## Main workflows
 

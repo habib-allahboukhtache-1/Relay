@@ -1,4 +1,6 @@
-import { expect, test, type APIRequestContext } from '@playwright/test'
+import type { APIRequestContext } from '@playwright/test'
+
+import { expect, test } from './fixtures'
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8000'
 

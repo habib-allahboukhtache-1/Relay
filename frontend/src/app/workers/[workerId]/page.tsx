@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { drainWorkerAction, resumeWorkerAction } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import { CopyText } from '@/components/copy-text'
 import {
@@ -50,7 +50,7 @@ export default async function WorkerDetailPage({
   const active = assignments.filter((item) => item.status === 'ACTIVE')
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <Link href="/workers" className="text-xs text-secondary hover:underline">Back to workers</Link>
         {query.notice ? <Notice tone="success" message={query.notice} /> : null}
@@ -169,6 +169,6 @@ export default async function WorkerDetailPage({
           </>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

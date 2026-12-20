@@ -49,8 +49,7 @@ def test_unsafe_production_configuration_is_rejected(overrides, message: str) ->
 def test_database_url_is_normalized_for_asyncpg() -> None:
     settings = Settings(
         database_url=(
-            "postgresql+asyncpg://user:pass@host/db"
-            "?sslmode=require&channel_binding=require"
+            "postgresql+asyncpg://user:pass@host/db?sslmode=require&channel_binding=require"
         )
     )
 

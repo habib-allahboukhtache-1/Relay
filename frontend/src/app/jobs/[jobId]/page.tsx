@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { cancelJobAction, retryJobAction } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import { CopyText } from '@/components/copy-text'
 import {
@@ -68,7 +68,7 @@ export default async function JobDetailPage({
   const canRetry = job && ['FAILED', 'CANCELLED'].includes(job.status)
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap gap-4 text-xs">
           <Link href="/jobs" className="text-secondary hover:underline">Back to jobs</Link>
@@ -231,6 +231,6 @@ export default async function JobDetailPage({
           </>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

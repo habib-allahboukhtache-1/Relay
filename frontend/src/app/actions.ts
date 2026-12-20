@@ -1,7 +1,11 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+
+import { SESSION_COOKIE } from '@/lib/auth'
+import { API_URL, REQUEST_TIMEOUT_MS } from '@/lib/relay-api'
 
 import {
   archiveSchedule,
@@ -235,4 +239,108 @@ export async function createWorkflowVersionAction(formData: FormData): Promise<n
     redirect(destination(returnTo, 'error', message))
   }
   redirect(destination(returnTo, 'notice', 'A new workflow version was saved.'))
+}
+
+
+export interface AuthFormState {
+  error?: string
+}
+
+interface AuthResponse {
+  session_token: string
+  expires_at: string
+}
+
+async function callAuth(path: 'login' | 'signup', body: Record<string, unknown>): Promise<AuthResponse> {
+  const response = await fetch(`${API_URL}/api/v1/auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  })
+  if (!response.ok) {
+    let detail = `Relay authentication returned ${response.status}.`
+    try {
+      const problem = (await response.json()) as { detail?: string }
+      detail = problem.detail ?? detail
+    } catch {
+      // Keep the status-based message.
+    }
+    throw new Error(detail)
+  }
+  return (await response.json()) as AuthResponse
+}
+
+async function setSessionCookie(token: string, expiresAt: string): Promise<void> {
+  const requestHeaders = await headers()
+  const secure = (requestHeaders.get('x-forwarded-proto') ?? 'http') === 'https'
+  const maxAge = Math.max(
+    60,
+    Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000),
+  )
+  ;(await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure,
+    path: '/',
+    maxAge,
+  })
+}
+
+function safeNext(value: FormDataEntryValue | null): string {
+  const next = String(value || '/')
+  return next.startsWith('/') && !next.startsWith('//') ? next : '/'
+}
+
+export async function loginAction(
+  _previous: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  try {
+    const result = await callAuth('login', {
+      email: String(formData.get('email') || ''),
+      password: String(formData.get('password') || ''),
+    })
+    await setSessionCookie(result.session_token, result.expires_at)
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Login failed.' }
+  }
+  redirect(safeNext(formData.get('next')))
+}
+
+export async function signupAction(
+  _previous: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  try {
+    const result = await callAuth('signup', {
+      email: String(formData.get('email') || ''),
+      password: String(formData.get('password') || ''),
+      display_name: String(formData.get('display_name') || ''),
+      invite_code: String(formData.get('invite_code') || '') || null,
+    })
+    await setSessionCookie(result.session_token, result.expires_at)
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Signup failed.' }
+  }
+  redirect('/')
+}
+
+export async function logoutAction(): Promise<never> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  if (token) {
+    try {
+      await fetch(`${API_URL}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: `${SESSION_COOKIE}=${token}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+    } catch {
+      // Local cookie removal is still the correct outcome.
+    }
+  }
+  ;(await cookies()).delete(SESSION_COOKIE)
+  redirect('/login')
 }

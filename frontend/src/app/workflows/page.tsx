@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { fetchWorkflows, type Workflow } from '@/lib/workflows-api'
 
 export const dynamic = 'force-dynamic'
@@ -25,7 +25,7 @@ export default async function WorkflowsPage() {
   }
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-5xl space-y-6">
         <header className="space-y-2">
           <p className="font-mono text-xs text-primary">ORCHESTRATION / WORKFLOWS</p>
@@ -80,6 +80,6 @@ export default async function WorkflowsPage() {
           </section>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { createScheduleAction, setScheduleEnabledAction } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { EmptyState, ErrorState, Notice, PageHeader, Pagination, StatusBadge } from '@/components/ui'
 import { fetchQueues, fetchSchedules, type Queue, type Schedule } from '@/lib/control-plane-api'
 
@@ -31,7 +31,7 @@ export default async function SchedulesPage({
   const queueNames = new Map(queues.map((queue) => [queue.id, queue.name]))
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <PageHeader
           eyebrow="ENGINE / SCHEDULES"
@@ -93,6 +93,6 @@ export default async function SchedulesPage({
           </div>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

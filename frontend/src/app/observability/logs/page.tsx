@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { fetchLogs, type JobLog } from '@/lib/observability-api'
 import { cn } from '@/lib/utils'
 
@@ -46,7 +46,7 @@ export default async function LogsPage({
   }
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-2">
@@ -138,6 +138,6 @@ export default async function LogsPage({
           </div>
         ) : null}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

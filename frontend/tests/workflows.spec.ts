@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('workflows route renders data from the relay api', async ({ page }) => {
   await page.goto('/workflows')

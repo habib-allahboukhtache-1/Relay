@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { Sparkline } from '@/components/sparkline'
 import {
   fetchAlerts,
@@ -139,7 +139,7 @@ export default async function ObservabilityPage({
     health === null
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-10">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-2">
@@ -410,7 +410,7 @@ export default async function ObservabilityPage({
           {health ? <HealthPanel data={health} /> : <Unavailable what="System health" />}
         </Section>
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }
 

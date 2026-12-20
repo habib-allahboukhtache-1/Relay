@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { revokeApiKeyAction } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import { CreateApiKeyForm } from '@/components/create-api-key-form'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -56,7 +56,7 @@ export default async function SettingsPage({
   }
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-5xl space-y-8">
         <PageHeader eyebrow="CONFIGURATION" title="Settings" description="Appearance, developer credentials, webhook endpoints, and links to the real system configuration surfaces." />
         {query.notice ? <Notice tone="success" message={query.notice} /> : null}
@@ -177,6 +177,6 @@ export default async function SettingsPage({
           </ul>
         </section>
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { setQueueActiveAction } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import {
   EmptyState,
@@ -56,7 +56,7 @@ export default async function QueueDetailPage({
   }
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <div>
           <Link href="/queues" className="text-xs text-secondary hover:underline">
@@ -161,6 +161,6 @@ export default async function QueueDetailPage({
           </>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

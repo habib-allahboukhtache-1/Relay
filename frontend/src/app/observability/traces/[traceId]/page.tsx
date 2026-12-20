@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { fetchTrace, type TraceDetail, type TraceSpan } from '@/lib/observability-api'
 import { cn } from '@/lib/utils'
 
@@ -30,12 +30,12 @@ export default async function TraceDetailPage({
 
   if (error || !trace) {
     return (
-      <AppShell>
+      <DashboardShell>
         <div className="mx-auto max-w-5xl space-y-4">
           <Link href="/observability" className="text-xs text-secondary hover:underline">Back to observability</Link>
           <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error ?? 'Trace not found.'}</div>
         </div>
-      </AppShell>
+      </DashboardShell>
     )
   }
 
@@ -44,7 +44,7 @@ export default async function TraceDetailPage({
   const root = trace.spans.find((span) => !span.parent_span_id) ?? trace.spans[0]
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <header className="space-y-2">
           <Link href="/observability" className="text-xs text-secondary hover:underline">Back to observability</Link>
@@ -90,6 +90,6 @@ export default async function TraceDetailPage({
           })}
         </ol>
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

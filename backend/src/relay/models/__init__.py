@@ -3,6 +3,7 @@ from relay.models.assignment import JobAssignment
 from relay.models.assignment_status import AssignmentStatus
 from relay.models.dead_letter import DeadLetterEntry
 from relay.models.dependency import DependencyCondition, DependencyState, JobDependency
+from relay.models.identity import User, UserSession
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
 from relay.models.observability import (
@@ -67,6 +68,8 @@ __all__ = [
     "ServiceHeartbeat",
     "StepExecutionStatus",
     "TraceSpan",
+    "User",
+    "UserSession",
     "WebhookDelivery",
     "WebhookDeliveryStatus",
     "WebhookEndpoint",

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { Sparkline } from '@/components/sparkline'
 import {
   EmptyState,
@@ -108,7 +108,7 @@ export default async function OverviewPage({
   const activeWorkflows = workflowHealth?.status_counts.RUNNING ?? 0
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-8">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <PageHeader
@@ -283,7 +283,7 @@ export default async function OverviewPage({
           {!health ? <EmptyState title="Health unavailable" /> : <HealthComponents health={health} />}
         </section>
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }
 

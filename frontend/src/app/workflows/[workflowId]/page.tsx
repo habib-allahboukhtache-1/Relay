@@ -8,7 +8,7 @@ import {
   resumeWorkflowAction,
   startWorkflowAction,
 } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import { EmptyState, ErrorState, Notice, StatusBadge } from '@/components/ui'
 import { WorkflowGraph } from '@/components/workflow-graph'
@@ -70,7 +70,7 @@ export default async function WorkflowDetailPage({
   const canCancel = workflow && ['RUNNING', 'PAUSED'].includes(workflow.status)
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
           <Link href="/workflows" className="text-xs text-secondary hover:underline">
@@ -223,6 +223,6 @@ export default async function WorkflowDetailPage({
           </>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

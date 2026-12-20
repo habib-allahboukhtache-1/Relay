@@ -24,6 +24,7 @@ from relay.api.errors import (
 from relay.api.routes import (
     alerts,
     api_keys,
+    auth,
     dead_letters,
     dependencies,
     health,
@@ -296,6 +297,7 @@ app.add_exception_handler(DomainError, domain_exception_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(jobs.router, dependencies=[Depends(api_guard)])
 app.include_router(queues.router, dependencies=[Depends(api_guard)])
 app.include_router(workers.router, dependencies=[Depends(api_guard)])

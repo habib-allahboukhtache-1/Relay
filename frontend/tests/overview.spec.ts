@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test.describe('Overview', () => {
   test('renders the operational dashboard from the real api', async ({ page }) => {

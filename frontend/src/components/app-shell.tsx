@@ -19,6 +19,8 @@ import {
 
 import { RelayLogo } from '@/components/relay-logo'
 import { ThemeToggle } from '@/components/theme-toggle'
+import { logoutAction } from '@/app/actions'
+import type { AuthUser } from '@/lib/auth'
 import { navigation } from '@/lib/navigation'
 import { cn } from '@/lib/utils'
 
@@ -34,9 +36,21 @@ const ICONS: Record<string, typeof LayoutDashboard> = {
   Settings: Settings2,
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  user,
+}: {
+  children: React.ReactNode
+  user: AuthUser
+}) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
+  const initials = user.display_name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
   const nav = (
     <nav aria-label="Main" className="flex flex-col gap-1">
@@ -100,11 +114,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <RelayLogo />
         </div>
         {nav}
-        <div className="mt-auto rounded-lg border border-border/70 bg-surface/35 p-3">
-          <p className="technical-label">Control plane</p>
-          <p className="mt-1 font-mono text-[11px] leading-relaxed text-muted-foreground">
-            relay · distributed tasks
-          </p>
+        <div className="mt-auto space-y-2">
+          <div className="rounded-lg border border-border/70 bg-surface/35 p-3">
+            <p className="technical-label">Team console</p>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 font-mono text-[10px] font-semibold text-primary">
+                {initials}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium">{user.display_name}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{user.email}</p>
+              </div>
+            </div>
+            <form action={logoutAction} className="mt-2">
+              <button
+                type="submit"
+                className="w-full rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:bg-surface-raised hover:text-foreground"
+              >
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
       </aside>
 
@@ -139,6 +169,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {open ? (
           <div id="mobile-nav" className="glass-panel mt-3 rounded-xl p-3 md:hidden">
             {nav}
+            <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-medium">{user.display_name}</p>
+                <p className="truncate text-[10px] text-muted-foreground">{user.email}</p>
+              </div>
+              <form action={logoutAction}>
+                <button
+                  type="submit"
+                  className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  Sign out
+                </button>
+              </form>
+            </div>
           </div>
         ) : null}
 

@@ -203,3 +203,28 @@ class WebhookDeliveryNotFoundError(NotFoundError):
 class InvalidWebhookDestinationError(DomainError):
     status_code = 422
     code = "invalid_webhook_destination"
+
+
+class UserAuthenticationError(UnauthorizedError):
+    code = "invalid_credentials"
+
+    def __init__(self) -> None:
+        super().__init__("Email or password is incorrect.")
+
+
+class UserInactiveError(UnauthorizedError):
+    code = "user_inactive"
+
+
+class SignupClosedError(DomainError):
+    status_code = 403
+    code = "signup_closed"
+
+
+class SignupCodeInvalidError(DomainError):
+    status_code = 403
+    code = "signup_code_invalid"
+
+
+class EmailAlreadyExistsError(ConflictError):
+    code = "email_already_exists"

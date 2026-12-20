@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 
 test('observability overview renders real api-backed sections', async ({ page }) => {
   await page.goto('/observability')

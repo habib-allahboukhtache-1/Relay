@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { RefreshButton } from '@/components/refresh-button'
 import { EmptyState, ErrorState, PageHeader, Pagination, StatusBadge } from '@/components/ui'
 import { fetchWorkers } from '@/lib/control-plane-api'
@@ -26,7 +26,7 @@ export default async function WorkersPage({
   }
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <PageHeader
           eyebrow="ENGINE / WORKERS"
@@ -82,6 +82,6 @@ export default async function WorkersPage({
           </div>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

@@ -30,7 +30,7 @@ async def clean_database() -> AsyncIterator[None]:
                 "api_request_rollups, service_heartbeats, trace_spans, job_logs, "
                 "worker_queue_subscriptions, workers, schedule_executions, schedules, "
                 "workflow_step_executions, workflow_executions, workflow_versions, "
-                "workflows, jobs, queues RESTART IDENTITY CASCADE"
+                "workflows, jobs, queues, user_sessions, users RESTART IDENTITY CASCADE"
             )
         )
     yield

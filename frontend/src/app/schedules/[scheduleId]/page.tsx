@@ -5,7 +5,7 @@ import {
   setScheduleEnabledAction,
   updateScheduleAction,
 } from '@/app/actions'
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { ConfirmSubmit } from '@/components/confirm-submit'
 import {
   EmptyState,
@@ -59,7 +59,7 @@ export default async function ScheduleDetailPage({
   const returnTo = `/schedules/${scheduleId}`
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex flex-wrap gap-4 text-xs">
           <Link href="/schedules" className="text-secondary hover:underline">Back to schedules</Link>
@@ -171,6 +171,6 @@ export default async function ScheduleDetailPage({
           </>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

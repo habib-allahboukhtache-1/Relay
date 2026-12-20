@@ -1,6 +1,6 @@
 import Link from 'next/link'
 
-import { AppShell } from '@/components/app-shell'
+import { DashboardShell } from '@/components/dashboard-shell'
 import { RefreshButton } from '@/components/refresh-button'
 import {
   EmptyState,
@@ -84,7 +84,7 @@ export default async function JobsPage({
     : new Map<string, Assignment>()
 
   return (
-    <AppShell>
+    <DashboardShell>
       <div className="mx-auto max-w-6xl space-y-6">
         <PageHeader
           eyebrow="ENGINE / JOBS"
@@ -182,6 +182,6 @@ export default async function JobsPage({
           </div>
         )}
       </div>
-    </AppShell>
+    </DashboardShell>
   )
 }

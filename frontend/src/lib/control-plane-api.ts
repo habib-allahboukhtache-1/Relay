@@ -269,6 +269,13 @@ export function fetchQueue(queueId: string): Promise<Queue> {
   return fetchJson<Queue>(`/api/v1/queues/${queueId}`)
 }
 
+export function createQueue(input: {
+  name: string
+  description?: string
+}): Promise<Queue> {
+  return relayMutation<Queue>('/api/v1/queues', 'POST', input)
+}
+
 export function fetchQueueStats(queueId: string): Promise<QueueStats> {
   return fetchJson<QueueStats>(`/api/v1/queues/${queueId}/stats`)
 }

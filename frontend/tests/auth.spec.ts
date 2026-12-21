@@ -18,12 +18,13 @@ test('signup creates a session and logout clears it', async ({ page, request }) 
   await page.getByRole('button', { name: 'Create account' }).click()
 
   // This assertion covers the whole chain: signup (bcrypt hashing ~1-3s),
-  // the 303 redirect, and the force-dynamic overview page fanning out to
-  // ~18 API calls. Under parallel worker load that exceeds the default 5s.
-  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible({
+  // the 303 redirect to /onboarding, and the force-dynamic onboarding page
+  // fetching the user plus their queue/key state. Under parallel worker load
+  // that exceeds the default 5s.
+  await expect(page.getByRole('heading', { name: 'Get started with Relay' })).toBeVisible({
     timeout: 20_000,
   })
-  await expect(page.getByText('Flow Tester').first()).toBeVisible()
+  await expect(page.getByText('Welcome, Flow.').first()).toBeVisible()
 
   await page.getByRole('button', { name: 'Sign out' }).first().click()
   await expect(page).toHaveURL(/\/login/)

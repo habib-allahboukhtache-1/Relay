@@ -26,7 +26,7 @@ export default async function LoginPage({
           <AuthForm mode="login" next={params.next} />
         </div>
         <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-          Team console: every signed-in user operates the same Relay workspace.
+          Every account operates in its own isolated Relay workspace.
         </p>
       </div>
     </main>

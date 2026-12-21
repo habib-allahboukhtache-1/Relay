@@ -22,7 +22,7 @@ export default function SignupPage() {
           <AuthForm mode="signup" />
         </div>
         <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-          Team console: accounts share one Relay workspace and its operational data.
+          Each account gets its own isolated workspace — your queues, jobs, and keys stay yours.
         </p>
       </div>
     </main>

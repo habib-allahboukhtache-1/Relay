@@ -103,11 +103,20 @@ export function MetricCard({
   )
 }
 
-export function EmptyState({ title, description }: { title: string; description?: string }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string
+  description?: string
+  action?: React.ReactNode
+}) {
   return (
     <div className="rounded-lg border border-dashed border-border bg-surface/35 px-4 py-8 text-center text-sm text-muted-foreground backdrop-blur-sm">
       <p className="font-medium text-foreground">{title}</p>
       {description ? <p className="mx-auto mt-1 max-w-lg text-xs">{description}</p> : null}
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
   )
 }

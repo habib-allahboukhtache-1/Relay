@@ -1,5 +1,6 @@
 import Link from 'next/link'
 
+import { CreateQueueForm } from '@/components/create-queue-form'
 import { DashboardShell } from '@/components/dashboard-shell'
 import {
   EmptyState,
@@ -39,6 +40,8 @@ export default async function QueuesPage({
     error = 'Queues could not be loaded from the Relay API.'
   }
   const byQueue = new Map(allStats.map((stat) => [stat.queue_id, stat]))
+  const filtering = Boolean(params.q || params.is_active)
+  const trulyEmpty = Boolean(page && page.total === 0) && !filtering
 
   return (
     <DashboardShell>
@@ -82,8 +85,27 @@ export default async function QueuesPage({
 
         {error ? (
           <ErrorState message={error} />
+        ) : trulyEmpty ? (
+          <div className="space-y-3">
+            <EmptyState
+              title="No queues yet"
+              description="Queues group related jobs. Create your first queue to start routing work to your workers."
+            />
+            <CreateQueueForm />
+          </div>
         ) : !page || page.items.length === 0 ? (
-          <EmptyState title="No queues match" description="Create a queue through the API or clear the filters." />
+          <EmptyState
+            title="No queues match"
+            description="No queues match your current filters."
+            action={
+              <Link
+                href="/queues"
+                className="rounded-sm border border-border bg-surface-raised px-3 py-1.5 text-sm hover:border-primary/50"
+              >
+                Clear filters
+              </Link>
+            }
+          />
         ) : (
           <div className="space-y-3">
             <div className="overflow-x-auto rounded-md border border-border">

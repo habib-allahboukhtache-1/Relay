@@ -11,6 +11,7 @@ import {
   archiveSchedule,
   cancelJob,
   createApiKey,
+  createQueue,
   createSchedule,
   drainWorker,
   resumeWorker,
@@ -159,6 +160,38 @@ export async function revokeApiKeyAction(formData: FormData): Promise<never> {
   )
 }
 
+export interface CreateQueueState {
+  queueName?: string
+  error?: string
+}
+
+// Mirrors the backend QueueCreate.name pattern so users get a clear message
+// before the request instead of an opaque 422.
+const QUEUE_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]*$/
+
+export async function createQueueAction(
+  _previous: CreateQueueState,
+  formData: FormData,
+): Promise<CreateQueueState> {
+  const name = String(formData.get('name') || '').trim()
+  const description = String(formData.get('description') || '').trim()
+  if (!name) return { error: 'Queue name is required.' }
+  if (!QUEUE_NAME_PATTERN.test(name)) {
+    return {
+      error: 'Use lowercase letters, numbers, hyphens, or underscores, starting with a letter or number.',
+    }
+  }
+  try {
+    const queue = await createQueue({ name, ...(description ? { description } : {}) })
+    revalidatePath('/onboarding')
+    revalidatePath('/queues')
+    revalidatePath('/')
+    return { queueName: queue.name }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : 'Queue creation failed.' }
+  }
+}
+
 export interface CreateApiKeyState {
   secret?: string
   prefix?: string
@@ -176,6 +209,7 @@ export async function createApiKeyAction(
   try {
     const created: ApiKeyCreated = await createApiKey({ name, scopes })
     revalidatePath('/settings')
+    revalidatePath('/onboarding')
     return { secret: created.secret, prefix: created.key_prefix }
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Key creation failed.' }
@@ -323,7 +357,7 @@ export async function signupAction(
   } catch (error) {
     return { error: error instanceof Error ? error.message : 'Signup failed.' }
   }
-  redirect('/')
+  redirect('/onboarding')
 }
 
 export async function logoutAction(): Promise<never> {

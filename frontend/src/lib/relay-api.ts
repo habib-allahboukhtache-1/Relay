@@ -1,3 +1,5 @@
+import { cookies } from 'next/headers'
+
 export interface ReadinessDetail {
   status: string
   latency_ms: number | null
@@ -24,17 +26,30 @@ export type ControlPlaneState =
 export const API_URL = process.env.RELAY_API_URL ?? 'http://localhost:8000'
 export const REQUEST_TIMEOUT_MS = Number(process.env.RELAY_API_TIMEOUT_MS ?? 5000)
 
-export function apiHeaders(extra: Record<string, string> = {}): Record<string, string> {
+export const SESSION_COOKIE = 'relay_session'
+
+/**
+ * Request-scoped API authentication. When a browser session cookie is present
+ * the request is forwarded as that user's session token, so the control plane
+ * returns only their own scoped resources. The RELAY_API_KEY env var remains
+ * a fallback for server-side contexts without a session (scripts, CI).
+ */
+export async function apiHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
   const headers = { ...extra }
-  const key = process.env.RELAY_API_KEY
-  if (key) headers['X-API-Key'] = key
+  const token = (await cookies()).get(SESSION_COOKIE)?.value
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  } else {
+    const key = process.env.RELAY_API_KEY
+    if (key) headers['X-API-Key'] = key
+  }
   return headers
 }
 
 export async function fetchJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     cache: 'no-store',
-    headers: apiHeaders(),
+    headers: await apiHeaders(),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) {
@@ -47,7 +62,7 @@ export async function fetchControlPlaneState(): Promise<ControlPlaneState> {
   try {
     const response = await fetch(`${API_URL}/health/ready`, {
       cache: 'no-store',
-      headers: apiHeaders(),
+      headers: await apiHeaders(),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     const data = (await response.json()) as ReadinessResponse

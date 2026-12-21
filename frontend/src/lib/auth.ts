@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 
-import { API_URL, REQUEST_TIMEOUT_MS } from '@/lib/relay-api'
+import { API_URL, REQUEST_TIMEOUT_MS, SESSION_COOKIE } from '@/lib/relay-api'
 
-export const SESSION_COOKIE = 'relay_session'
+export { SESSION_COOKIE }
 
 export interface AuthUser {
   id: string

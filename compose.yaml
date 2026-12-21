@@ -65,6 +65,10 @@ services:
       - RELAY_REQUIRE_API_AUTH=${RELAY_REQUIRE_API_AUTH:-false}
       - RELAY_RATE_LIMIT_ENABLED=${RELAY_RATE_LIMIT_ENABLED:-true}
       - RELAY_AUTH_RATE_LIMIT_PER_MINUTE=${RELAY_AUTH_RATE_LIMIT_PER_MINUTE:-1000}
+      # Dashboard pages fan out ~18 concurrent API calls; the default pool
+      # (5+10) saturates under parallel load and requests queue for seconds.
+      - RELAY_DB_POOL_SIZE=${RELAY_DB_POOL_SIZE:-20}
+      - RELAY_DB_MAX_OVERFLOW=${RELAY_DB_MAX_OVERFLOW:-40}
     ports:
       - "8000:8000"
     command: ["uvicorn", "relay.main:app", "--host", "0.0.0.0", "--port", "8000"]

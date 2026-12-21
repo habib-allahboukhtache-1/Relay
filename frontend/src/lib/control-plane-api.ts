@@ -201,7 +201,7 @@ export async function relayMutation<T>(
   const response = await fetch(`${API_URL}${path}`, {
     method,
     cache: 'no-store',
-    headers: apiHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    headers: await apiHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })

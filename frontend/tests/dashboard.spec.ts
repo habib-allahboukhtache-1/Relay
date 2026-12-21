@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 
+import { ensureSession } from './auth'
 import { expect, test } from './fixtures'
 
 const API = process.env.RELAY_API_URL ?? 'http://localhost:8000'
@@ -10,7 +11,14 @@ async function api<T>(
   path: string,
   data?: unknown,
 ): Promise<T> {
-  const response = await request.fetch(`${API}${path}`, { method, data })
+  // Seeds must belong to the worker's user: the UI forwards the session
+  // cookie as a Bearer token, so platform-owned resources are invisible.
+  const session = await ensureSession(request)
+  const response = await request.fetch(`${API}${path}`, {
+    method,
+    data,
+    headers: { Authorization: `Bearer ${session.token}` },
+  })
   expect(response.ok(), `${method} ${path}: ${response.status()} ${await response.text()}`).toBeTruthy()
   return (await response.json()) as T
 }

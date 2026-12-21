@@ -1,8 +1,8 @@
 """Official Python SDK for the Relay control plane."""
 
-from relay_sdk._async import AsyncRelay
-from relay_sdk._sync import Relay
-from relay_sdk.errors import (
+from relay_queue._async import AsyncRelay
+from relay_queue._sync import Relay
+from relay_queue.errors import (
     RelayAPIError,
     RelayAuthenticationError,
     RelayAuthorizationError,
@@ -15,7 +15,7 @@ from relay_sdk.errors import (
     RelayTimeoutError,
     RelayValidationError,
 )
-from relay_sdk.models import (
+from relay_queue.models import (
     ApiKey,
     ApiKeyCreated,
     Assignment,

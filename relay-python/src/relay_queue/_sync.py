@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 
-from relay_sdk.errors import (
+from relay_queue.errors import (
     RelayAPIError,
     RelayAuthenticationError,
     RelayAuthorizationError,
@@ -17,7 +17,7 @@ from relay_sdk.errors import (
     RelayTimeoutError,
     RelayValidationError,
 )
-from relay_sdk.models import (
+from relay_queue.models import (
     ApiKey,
     ApiKeyCreated,
     Assignment,

@@ -1,6 +1,6 @@
 # Python SDK
 
-Package: `relay-python/` · import name: `relay_sdk` · distribution: `relay-sdk`.
+Package: `relay-python/` · import name: `relay_queue` · distribution: `relay-queue`.
 
 ## Install locally
 
@@ -9,13 +9,13 @@ cd relay-python
 uv sync --group dev
 # or build/install the package
 uv build
-pip install dist/relay_sdk-0.1.0-py3-none-any.whl
+pip install dist/relay_queue-0.1.0-py3-none-any.whl
 ```
 
 ## Client
 
 ```python
-from relay_sdk import Relay
+from relay_queue import Relay
 
 with Relay(api_key="rk_...", base_url="http://localhost:8000", timeout=10, max_retries=2) as relay:
     queue = relay.queues.create("email")
@@ -31,7 +31,7 @@ with Relay(api_key="rk_...", base_url="http://localhost:8000", timeout=10, max_r
 ## Async facade
 
 ```python
-from relay_sdk import AsyncRelay
+from relay_queue import AsyncRelay
 
 async with AsyncRelay(api_key="rk_...", base_url="http://localhost:8000") as relay:
     job = await relay.jobs.create(task_type="examples.echo", queue_id=queue_id)
@@ -53,7 +53,7 @@ for job in relay.jobs.list_iter(status="QUEUED", limit=100):
 ## Errors
 
 ```python
-from relay_sdk import RelayConflictError, RelayError, RelayTimeoutError
+from relay_queue import RelayConflictError, RelayError, RelayTimeoutError
 
 try:
     relay.jobs.cancel(job_id)

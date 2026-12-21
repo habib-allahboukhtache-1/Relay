@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from relay_sdk import (
+from relay_queue import (
     AsyncRelay,
     Job,
     Relay,

@@ -39,11 +39,11 @@ uv run relay-worker --name worker-a --url http://localhost:8000 --queues email -
 Python:
 
 ```sh
-pip install relay-sdk
+pip install relay-queue
 ```
 
 ```python
-from relay_sdk import Relay
+from relay_queue import Relay
 with Relay(api_key="rk_...", base_url="http://localhost:8000") as relay:
     print(relay.jobs.list(limit=5))
 ```
@@ -51,11 +51,11 @@ with Relay(api_key="rk_...", base_url="http://localhost:8000") as relay:
 TypeScript:
 
 ```sh
-npm install @relay/sdk
+npm install relay-queue
 ```
 
 ```ts
-import { Relay } from '@relay/sdk'
+import { Relay } from 'relay-queue'
 const relay = new Relay({ apiKey: 'rk_...', baseUrl: 'http://localhost:8000' })
 const page = await relay.jobs.list({ limit: 5 })
 console.log(page.items)

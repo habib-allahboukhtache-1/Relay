@@ -1,6 +1,6 @@
 # TypeScript SDK
 
-Package: `relay-js/` · name: `@relay/sdk` · ESM, Node 20+ or modern browsers with `fetch`.
+Package: `relay-js/` · name: `relay-queue` · ESM, Node 20+ or modern browsers with `fetch`.
 
 ## Install and build locally
 
@@ -11,7 +11,7 @@ npm run build
 ```
 
 ```ts
-import { Relay } from '@relay/sdk'
+import { Relay } from 'relay-queue'
 
 const relay = new Relay({
   apiKey: process.env.RELAY_API_KEY,
@@ -49,7 +49,7 @@ Resources: `jobs`, `queues`, `workers`, `schedules`, `workflows`, `workflowExecu
 ## Errors
 
 ```ts
-import { RelayConflictError, RelayError, RelayTimeoutError } from '@relay/sdk'
+import { RelayConflictError, RelayError, RelayTimeoutError } from 'relay-queue'
 
 try {
   await relay.jobs.cancel(jobId)

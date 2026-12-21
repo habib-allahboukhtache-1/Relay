@@ -2,7 +2,7 @@ import asyncio
 from functools import partial
 from typing import Any
 
-from relay_sdk._sync import Relay
+from relay_queue._sync import Relay
 
 
 class _AsyncResourceProxy:

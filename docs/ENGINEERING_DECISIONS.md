@@ -428,7 +428,7 @@ This document is the decision log for Relay. Each entry records the context, dec
 
 **Status:** Accepted
 
-**Decision.** Ship `relay-sdk` (Python) and `@relay/sdk` (TypeScript) with typed models, resource clients, pagination helpers, error hierarchies, and retry rules limited to safe requests. The Python async facade currently delegates network I/O to worker threads.
+**Decision.** Ship `relay-queue` (Python and TypeScript) with typed models, resource clients, pagination helpers, error hierarchies, and retry rules limited to safe requests. The Python async facade currently delegates network I/O to worker threads.
 
 **Consequences.** Both packages build and test locally but are not published. No registry ownership or release credentials are claimed.
 

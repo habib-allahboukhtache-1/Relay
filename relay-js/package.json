@@ -1,5 +1,5 @@
 {
-  "name": "@relay/sdk",
+  "name": "relay-queue",
   "version": "0.1.0",
   "description": "Official TypeScript SDK for the Relay distributed task processing platform",
   "type": "module",

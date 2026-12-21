@@ -21,7 +21,7 @@ Breaking changes require a new path version (`/api/v2`). Relay will keep `v1` av
 
 ## SDK versions
 
-SDKs are independently versioned (`relay-sdk` Python, `@relay/sdk` TypeScript) and target an API namespace. Patch releases fix bugs, minor releases add endpoints or types, and major releases may require a new API version. SDKs must not silently retry unsafe writes.
+SDKs are independently versioned (`relay-queue` for Python and TypeScript) and target an API namespace. Patch releases fix bugs, minor releases add endpoints or types, and major releases may require a new API version. SDKs must not silently retry unsafe writes.
 
 ## Unsupported versions
 

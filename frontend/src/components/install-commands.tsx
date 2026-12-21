@@ -19,8 +19,8 @@ function CopyButton({ value }: { value: string }) {
 }
 
 const COMMANDS = [
-  { label: 'Python', command: 'pip install relay-sdk' },
-  { label: 'Node.js', command: 'npm install @relay/sdk' },
+  { label: 'Python', command: 'pip install relay-queue' },
+  { label: 'Node.js', command: 'npm install relay-queue' },
 ]
 
 export function InstallCommands() {

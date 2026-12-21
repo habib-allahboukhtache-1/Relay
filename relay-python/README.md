@@ -3,11 +3,11 @@
 Official Python client for the Relay control plane.
 
 ```sh
-pip install relay-sdk
+pip install relay-queue
 ```
 
 ```python
-from relay_sdk import Relay
+from relay_queue import Relay
 
 with Relay(api_key="rk_...", base_url="http://localhost:8000") as relay:
     queue = relay.queues.create("email")
@@ -18,7 +18,7 @@ with Relay(api_key="rk_...", base_url="http://localhost:8000") as relay:
 Asynchronous facade (network I/O runs in a worker thread):
 
 ```python
-from relay_sdk import AsyncRelay
+from relay_queue import AsyncRelay
 
 async with AsyncRelay(api_key="rk_...", base_url="http://localhost:8000") as relay:
     job = await relay.jobs.create(

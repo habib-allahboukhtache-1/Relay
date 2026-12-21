@@ -12,7 +12,7 @@ Each release documents the targeted `/api/v1` contract. SDKs retry only safe ope
 
 ## Current status
 
-`relay-sdk` (Python) and `@relay/sdk` (TypeScript) are local packages at version `0.1.0` in this repository. They have **not** been published to PyPI or npm. No registry credentials or release automation exist in this phase.
+`relay-queue` (Python and TypeScript) are local packages at version `0.1.0` in this repository. They have **not** been published to PyPI or npm. No registry credentials or release automation exist in this phase.
 
 ## Local verification
 

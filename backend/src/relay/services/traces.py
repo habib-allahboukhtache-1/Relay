@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +16,7 @@ logger = structlog.get_logger()
 
 async def persist_span_batch(session: AsyncSession, records: list[dict[str, Any]]) -> int:
     for record in records:
+        owner = record.get("owner_id")
         session.add(
             TraceSpan(
                 trace_id=record["trace_id"],
@@ -23,6 +25,7 @@ async def persist_span_batch(session: AsyncSession, records: list[dict[str, Any]
                 name=record["name"],
                 service=record["service"],
                 component=record["component"],
+                owner_id=uuid.UUID(str(owner)) if owner else None,
                 kind=record["kind"],
                 status=record["status"],
                 start_time=record["start_time"],
@@ -78,8 +81,11 @@ class TraceService:
         end: datetime | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         conditions = []
+        if owner_id is not None:
+            conditions.append(TraceSpan.owner_id == owner_id)
         if service:
             conditions.append(TraceSpan.service == service)
         if status:
@@ -123,13 +129,16 @@ class TraceService:
             for row in rows
         ], total or 0
 
-    async def get_trace(self, trace_id: str) -> list[TraceSpan]:
+    async def get_trace(
+        self, trace_id: str, *, owner_id: uuid.UUID | None = None
+    ) -> list[TraceSpan]:
+        statement = select(TraceSpan).where(TraceSpan.trace_id == trace_id)
+        if owner_id is not None:
+            statement = statement.where(TraceSpan.owner_id == owner_id)
         spans = list(
             (
                 await self.session.scalars(
-                    select(TraceSpan)
-                    .where(TraceSpan.trace_id == trace_id)
-                    .order_by(TraceSpan.start_time.asc(), TraceSpan.span_id.asc())
+                    statement.order_by(TraceSpan.start_time.asc(), TraceSpan.span_id.asc())
                 )
             ).all()
         )

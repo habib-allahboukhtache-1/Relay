@@ -20,9 +20,12 @@ class ApiKeyService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create(self, data: ApiKeyCreate) -> tuple[ApiKey, str]:
+    async def create(
+        self, data: ApiKeyCreate, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[ApiKey, str]:
         secret = generate_api_key()
         key = ApiKey(
+            owner_id=owner_id,
             name=data.name,
             description=data.description,
             key_prefix=api_key_prefix(secret),
@@ -35,13 +38,19 @@ class ApiKeyService:
         await self.session.refresh(key)
         return key, secret
 
-    async def list_keys(self, *, limit: int = 20, offset: int = 0) -> tuple[list[ApiKey], int]:
-        total = await self.session.scalar(select(func.count()).select_from(ApiKey))
+    async def list_keys(
+        self, *, limit: int = 20, offset: int = 0, owner_id: uuid.UUID | None = None
+    ) -> tuple[list[ApiKey], int]:
+        statement = select(ApiKey)
+        count_statement = select(func.count()).select_from(ApiKey)
+        if owner_id is not None:
+            statement = statement.where(ApiKey.owner_id == owner_id)
+            count_statement = count_statement.where(ApiKey.owner_id == owner_id)
+        total = await self.session.scalar(count_statement)
         items = list(
             (
                 await self.session.scalars(
-                    select(ApiKey)
-                    .order_by(ApiKey.created_at.desc(), ApiKey.id.desc())
+                    statement.order_by(ApiKey.created_at.desc(), ApiKey.id.desc())
                     .limit(limit)
                     .offset(offset)
                 )
@@ -49,15 +58,15 @@ class ApiKeyService:
         )
         return items, total or 0
 
-    async def get(self, key_id: uuid.UUID) -> ApiKey:
+    async def get(self, key_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> ApiKey:
         key = await self.session.get(ApiKey, key_id)
-        if key is None:
+        if key is None or (owner_id is not None and key.owner_id != owner_id):
             raise NotFoundError(f"API key {key_id} was not found.")
         return key
 
-    async def revoke(self, key_id: uuid.UUID) -> ApiKey:
+    async def revoke(self, key_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> ApiKey:
         key = await self.session.get(ApiKey, key_id, with_for_update=True)
-        if key is None:
+        if key is None or (owner_id is not None and key.owner_id != owner_id):
             raise NotFoundError(f"API key {key_id} was not found.")
         if key.revoked_at is None:
             key.revoked_at = await database_now(self.session)
@@ -65,9 +74,11 @@ class ApiKeyService:
             await self.session.refresh(key)
         return key
 
-    async def rotate(self, key_id: uuid.UUID, data: ApiKeyRotate) -> tuple[ApiKey, str]:
+    async def rotate(
+        self, key_id: uuid.UUID, data: ApiKeyRotate, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[ApiKey, str]:
         old = await self.session.get(ApiKey, key_id, with_for_update=True)
-        if old is None:
+        if old is None or (owner_id is not None and old.owner_id != owner_id):
             raise NotFoundError(f"API key {key_id} was not found.")
         if old.revoked_at is not None:
             raise ApiKeyRevokedError()
@@ -75,6 +86,7 @@ class ApiKeyService:
         old.revoked_at = now
         secret = generate_api_key()
         replacement = ApiKey(
+            owner_id=old.owner_id,
             name=data.name or old.name,
             description=old.description,
             key_prefix=api_key_prefix(secret),

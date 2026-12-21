@@ -186,6 +186,11 @@ class WorkerRuntime:
                 "relay.assignment_id": str(claimed.assignment_id),
                 "relay.task_type": claimed.job.task_type,
                 "relay.attempt_number": claimed.job.attempt_count,
+                **(
+                    {"relay.owner_id": str(claimed.job.owner_id)}
+                    if claimed.job.owner_id is not None
+                    else {}
+                ),
             },
         ):
             await self._execute(claimed)

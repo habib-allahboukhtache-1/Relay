@@ -80,49 +80,72 @@ class RecoveryService:
             await self._recover_one(assignment_id, now, summary)
         return summary
 
-    async def inspect(self) -> RecoveryStatus:
+    async def inspect(self, *, owner_id: UUID | None = None) -> RecoveryStatus:
         now = await database_now(self.session)
 
         async def count(statement: Any) -> int:
             return int(await self.session.scalar(statement) or 0)
 
+        def assignment_scope(statement: Any) -> Any:
+            if owner_id is not None:
+                statement = statement.join(Job, Job.id == JobAssignment.job_id).where(
+                    Job.owner_id == owner_id
+                )
+            return statement
+
+        retry_statement = (
+            select(func.count())
+            .select_from(Job)
+            .where(Job.status == JobStatus.RETRY_WAIT)
+        )
+        dead_letter_statement = select(func.count()).select_from(DeadLetterEntry)
+        unhealthy_statement = (
+            select(func.count()).select_from(Worker).where(Worker.status == WorkerStatus.UNHEALTHY)
+        )
+        offline_statement = (
+            select(func.count()).select_from(Worker).where(Worker.status == WorkerStatus.OFFLINE)
+        )
+        if owner_id is not None:
+            retry_statement = retry_statement.where(Job.owner_id == owner_id)
+            dead_letter_statement = dead_letter_statement.join(
+                Job, DeadLetterEntry.job_id == Job.id
+            ).where(Job.owner_id == owner_id)
+            unhealthy_statement = unhealthy_statement.where(Worker.owner_id == owner_id)
+            offline_statement = offline_statement.where(Worker.owner_id == owner_id)
+
         return RecoveryStatus(
-            retry_wait_jobs=await count(
-                select(func.count()).select_from(Job).where(Job.status == JobStatus.RETRY_WAIT)
-            ),
+            retry_wait_jobs=await count(retry_statement),
             active_assignments=await count(
-                select(func.count())
-                .select_from(JobAssignment)
-                .where(JobAssignment.status == AssignmentStatus.ACTIVE)
+                assignment_scope(
+                    select(func.count())
+                    .select_from(JobAssignment)
+                    .where(JobAssignment.status == AssignmentStatus.ACTIVE)
+                )
             ),
             expired_active_assignments=await count(
-                select(func.count())
-                .select_from(JobAssignment)
-                .where(
-                    JobAssignment.status == AssignmentStatus.ACTIVE,
-                    JobAssignment.lease_expires_at < now,
+                assignment_scope(
+                    select(func.count())
+                    .select_from(JobAssignment)
+                    .where(
+                        JobAssignment.status == AssignmentStatus.ACTIVE,
+                        JobAssignment.lease_expires_at < now,
+                    )
                 )
             ),
             overdue_active_assignments=await count(
-                select(func.count())
-                .select_from(JobAssignment)
-                .where(
-                    JobAssignment.status == AssignmentStatus.ACTIVE,
-                    JobAssignment.deadline_at.is_not(None),
-                    JobAssignment.deadline_at < now,
+                assignment_scope(
+                    select(func.count())
+                    .select_from(JobAssignment)
+                    .where(
+                        JobAssignment.status == AssignmentStatus.ACTIVE,
+                        JobAssignment.deadline_at.is_not(None),
+                        JobAssignment.deadline_at < now,
+                    )
                 )
             ),
-            dead_letter_entries=await count(select(func.count()).select_from(DeadLetterEntry)),
-            unhealthy_workers=await count(
-                select(func.count())
-                .select_from(Worker)
-                .where(Worker.status == WorkerStatus.UNHEALTHY)
-            ),
-            offline_workers=await count(
-                select(func.count())
-                .select_from(Worker)
-                .where(Worker.status == WorkerStatus.OFFLINE)
-            ),
+            dead_letter_entries=await count(dead_letter_statement),
+            unhealthy_workers=await count(unhealthy_statement),
+            offline_workers=await count(offline_statement),
         )
 
     async def _recover_one(
@@ -221,12 +244,14 @@ class RecoveryService:
                     "status": job.status.value,
                     "failure_reason": job.failure_reason,
                 },
+                owner_id=job.owner_id,
             )
             if job.status is JobStatus.FAILED:
                 await emit_webhook(
                     self.session,
                     "job.dead_lettered",
                     {"job_id": str(job.id), "failure_reason": job.failure_reason},
+                    owner_id=job.owner_id,
                 )
             await handle_job_terminal(self.session, job, now=now)
         await self.session.commit()

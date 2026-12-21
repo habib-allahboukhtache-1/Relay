@@ -46,6 +46,7 @@ class QueuedSpanExporter(SpanExporter):
                     "name": span.name,
                     "service": span.resource.attributes.get("service.name", "relay"),
                     "component": (span.attributes or {}).get("relay.component"),
+                    "owner_id": (span.attributes or {}).get("relay.owner_id"),
                     "kind": span.kind.name,
                     "status": span.status.status_code.name,
                     "start_time": _ns_to_datetime(span.start_time),
@@ -123,6 +124,16 @@ def start_span(
         kind=kind,
         attributes=attributes or {},
     )
+
+
+def stamp_span_owner(owner_id: Any) -> None:
+    """Tag the active span with its owner so persisted spans stay tenant-scoped."""
+
+    if owner_id is None:
+        return
+    span = trace.get_current_span()
+    if span.is_recording():
+        span.set_attribute("relay.owner_id", str(owner_id))
 
 
 def record_span_exception(error: BaseException) -> None:

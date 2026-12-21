@@ -9,12 +9,14 @@ from relay.api.deps import SessionDep
 from relay.core.config import settings
 from relay.domain.scopes import ALLOWED_SCOPES, Scope
 from relay.infrastructure.redis import redis_client
+from relay.observability.tracing import stamp_span_owner
 from relay.services.api_keys import ApiKeyService
 from relay.services.errors import (
     ApiKeyAuthenticationError,
     InsufficientScopeError,
     RateLimitExceededError,
 )
+from relay.services.identity import IdentityService
 from relay.services.rate_limit import RateLimiter
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -26,12 +28,18 @@ class ApiPrincipal:
     id: str
     name: str
     scopes: frozenset[str]
+    owner_id: uuid.UUID | None = None
     key_prefix: str | None = None
     api_key_id: uuid.UUID | None = None
 
     @property
     def is_development(self) -> bool:
-        return self.api_key_id is None
+        return self.api_key_id is None and self.owner_id is None
+
+    @property
+    def is_platform(self) -> bool:
+        """True when the principal is not bound to a single user's data."""
+        return self.owner_id is None
 
 
 async def get_api_principal(
@@ -40,21 +48,37 @@ async def get_api_principal(
     header_key: Annotated[str | None, Depends(api_key_header)] = None,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)] = None,
 ) -> ApiPrincipal:
-    bearer = credentials.credentials if credentials is not None else None
-    secret = header_key or bearer
-
-    if secret is not None:
-        if bearer is not None and header_key is None and not bearer.startswith("rk_"):
-            raise ApiKeyAuthenticationError(
-                "Worker credentials are not accepted by the public API."
-            )
-        key = await ApiKeyService(session).authenticate(secret)
+    if header_key is not None:
+        key = await ApiKeyService(session).authenticate(header_key)
         return ApiPrincipal(
             id=str(key.id),
             name=key.name,
             scopes=frozenset(key.scopes),
+            owner_id=key.owner_id,
             key_prefix=key.key_prefix,
             api_key_id=key.id,
+        )
+
+    bearer = credentials.credentials if credentials is not None else None
+    if bearer is not None:
+        if bearer.startswith("rk_"):
+            key = await ApiKeyService(session).authenticate(bearer)
+            return ApiPrincipal(
+                id=str(key.id),
+                name=key.name,
+                scopes=frozenset(key.scopes),
+                owner_id=key.owner_id,
+                key_prefix=key.key_prefix,
+                api_key_id=key.id,
+            )
+        # A non-rk_ bearer token is a user session token (the dashboard
+        # forwards the relay_session cookie value on the user's behalf).
+        user = await IdentityService(session).authenticate(bearer)
+        return ApiPrincipal(
+            id=f"user:{user.id}",
+            name=user.display_name,
+            scopes=frozenset(ALLOWED_SCOPES),
+            owner_id=user.id,
         )
 
     if settings.require_api_auth:
@@ -111,6 +135,7 @@ async def api_guard(
     scope = required_scope(request.method, request.url.path)
     if scope.value not in principal.scopes:
         raise InsufficientScopeError(scope.value)
+    stamp_span_owner(principal.owner_id)
     return principal
 
 

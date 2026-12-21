@@ -36,8 +36,10 @@ class DependencyService:
         job_id: uuid.UUID,
         dependency_ids: list[uuid.UUID],
         condition: DependencyCondition,
+        *,
+        owner_id: uuid.UUID | None = None,
     ) -> Job:
-        job = await self._lock(job_id)
+        job = await self._lock(job_id, owner_id=owner_id)
         if job.status not in {JobStatus.PENDING, JobStatus.QUEUED} or job.attempt_count > 0:
             raise JobNotEligibleForDependenciesError(
                 "Dependencies can only be attached before a job is claimed."
@@ -56,9 +58,10 @@ class DependencyService:
         unique_ids = sorted(set(dependency_ids), key=str)
         if job.id in unique_ids:
             raise DependencyCycleError("A job cannot depend on itself.")
-        prerequisites = list(
-            (await self.session.scalars(select(Job).where(Job.id.in_(unique_ids)))).all()
-        )
+        prerequisite_statement = select(Job).where(Job.id.in_(unique_ids))
+        if owner_id is not None:
+            prerequisite_statement = prerequisite_statement.where(Job.owner_id == owner_id)
+        prerequisites = list((await self.session.scalars(prerequisite_statement)).all())
         if len(prerequisites) != len(unique_ids):
             raise NotFoundError("One or more dependency jobs were not found.")
         for prerequisite in prerequisites:
@@ -87,8 +90,10 @@ class DependencyService:
         await self.session.refresh(job)
         return job
 
-    async def list_dependencies(self, job_id: uuid.UUID) -> tuple[Job, list[Job]]:
-        job = await self._get(job_id)
+    async def list_dependencies(
+        self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[Job, list[Job]]:
+        job = await self._get(job_id, owner_id=owner_id)
         dependencies = list(
             (
                 await self.session.scalars(
@@ -101,8 +106,10 @@ class DependencyService:
         )
         return job, dependencies
 
-    async def list_dependents(self, job_id: uuid.UUID) -> tuple[Job, list[Job]]:
-        job = await self._get(job_id)
+    async def list_dependents(
+        self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[Job, list[Job]]:
+        job = await self._get(job_id, owner_id=owner_id)
         dependents = list(
             (
                 await self.session.scalars(
@@ -115,8 +122,10 @@ class DependencyService:
         )
         return job, dependents
 
-    async def graph(self, job_id: uuid.UUID, *, depth: int = 3) -> DependencyGraph:
-        await self._get(job_id)
+    async def graph(
+        self, job_id: uuid.UUID, *, depth: int = 3, owner_id: uuid.UUID | None = None
+    ) -> DependencyGraph:
+        await self._get(job_id, owner_id=owner_id)
         nodes: set[uuid.UUID] = {job_id}
         edges: set[tuple[uuid.UUID, uuid.UUID]] = set()
         frontier = {job_id}
@@ -273,14 +282,14 @@ class DependencyService:
             frontier = next_ids
         return False
 
-    async def _lock(self, job_id: uuid.UUID) -> Job:
+    async def _lock(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
         job = await self.session.scalar(select(Job).where(Job.id == job_id).with_for_update())
-        if job is None:
+        if job is None or (owner_id is not None and job.owner_id != owner_id):
             raise NotFoundError(f"Job {job_id} was not found.")
         return job
 
-    async def _get(self, job_id: uuid.UUID) -> Job:
+    async def _get(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
         job = await self.session.get(Job, job_id)
-        if job is None:
+        if job is None or (owner_id is not None and job.owner_id != owner_id):
             raise NotFoundError(f"Job {job_id} was not found.")
         return job

@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay.core.config import settings
@@ -43,10 +43,13 @@ class WebhookService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create(self, data: WebhookCreate) -> tuple[WebhookEndpoint, str]:
+    async def create(
+        self, data: WebhookCreate, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[WebhookEndpoint, str]:
         await validate_webhook_url(data.url, allow_private=settings.webhook_allow_private_networks)
         secret = generate_webhook_secret()
         endpoint = WebhookEndpoint(
+            owner_id=owner_id,
             name=data.name,
             description=data.description,
             url=data.url,
@@ -62,9 +65,11 @@ class WebhookService:
         return endpoint, secret
 
     async def list_endpoints(
-        self, *, limit: int = 20, offset: int = 0
+        self, *, limit: int = 20, offset: int = 0, owner_id: uuid.UUID | None = None
     ) -> tuple[list[WebhookEndpoint], int]:
-        conditions = [WebhookEndpoint.deleted_at.is_(None)]
+        conditions: list[ColumnElement[bool]] = [WebhookEndpoint.deleted_at.is_(None)]
+        if owner_id is not None:
+            conditions.append(WebhookEndpoint.owner_id == owner_id)
         total = await self.session.scalar(
             select(func.count()).select_from(WebhookEndpoint).where(*conditions)
         )
@@ -81,15 +86,25 @@ class WebhookService:
         )
         return items, total or 0
 
-    async def get(self, endpoint_id: uuid.UUID) -> WebhookEndpoint:
+    async def get(self, endpoint_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> WebhookEndpoint:
         endpoint = await self.session.get(WebhookEndpoint, endpoint_id)
-        if endpoint is None or endpoint.deleted_at is not None:
+        if (
+            endpoint is None
+            or endpoint.deleted_at is not None
+            or (owner_id is not None and endpoint.owner_id != owner_id)
+        ):
             raise WebhookNotFoundError(f"Webhook {endpoint_id} was not found.")
         return endpoint
 
-    async def update(self, endpoint_id: uuid.UUID, data: WebhookUpdate) -> WebhookEndpoint:
+    async def update(
+        self, endpoint_id: uuid.UUID, data: WebhookUpdate, *, owner_id: uuid.UUID | None = None
+    ) -> WebhookEndpoint:
         endpoint = await self.session.get(WebhookEndpoint, endpoint_id, with_for_update=True)
-        if endpoint is None or endpoint.deleted_at is not None:
+        if (
+            endpoint is None
+            or endpoint.deleted_at is not None
+            or (owner_id is not None and endpoint.owner_id != owner_id)
+        ):
             raise WebhookNotFoundError(f"Webhook {endpoint_id} was not found.")
         changes = data.model_dump(exclude_unset=True)
         if changes.get("url") is not None:
@@ -102,9 +117,15 @@ class WebhookService:
         await self.session.refresh(endpoint)
         return endpoint
 
-    async def delete(self, endpoint_id: uuid.UUID) -> WebhookEndpoint:
+    async def delete(
+        self, endpoint_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> WebhookEndpoint:
         endpoint = await self.session.get(WebhookEndpoint, endpoint_id, with_for_update=True)
-        if endpoint is None or endpoint.deleted_at is not None:
+        if (
+            endpoint is None
+            or endpoint.deleted_at is not None
+            or (owner_id is not None and endpoint.owner_id != owner_id)
+        ):
             raise WebhookNotFoundError(f"Webhook {endpoint_id} was not found.")
         endpoint.deleted_at = await database_now(self.session)
         endpoint.enabled = False
@@ -112,9 +133,15 @@ class WebhookService:
         await self.session.refresh(endpoint)
         return endpoint
 
-    async def rotate_secret(self, endpoint_id: uuid.UUID) -> tuple[WebhookEndpoint, str]:
+    async def rotate_secret(
+        self, endpoint_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[WebhookEndpoint, str]:
         endpoint = await self.session.get(WebhookEndpoint, endpoint_id, with_for_update=True)
-        if endpoint is None or endpoint.deleted_at is not None:
+        if (
+            endpoint is None
+            or endpoint.deleted_at is not None
+            or (owner_id is not None and endpoint.owner_id != owner_id)
+        ):
             raise WebhookNotFoundError(f"Webhook {endpoint_id} was not found.")
         now = await database_now(self.session)
         endpoint.previous_secret = endpoint.secret
@@ -131,8 +158,9 @@ class WebhookService:
         status: WebhookDeliveryStatus | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[WebhookDelivery], int]:
-        await self.get(endpoint_id)
+        await self.get(endpoint_id, owner_id=owner_id)
         conditions = [WebhookDelivery.endpoint_id == endpoint_id]
         if status is not None:
             conditions.append(WebhookDelivery.status == status)
@@ -152,15 +180,33 @@ class WebhookService:
         )
         return items, total or 0
 
-    async def get_delivery(self, delivery_id: uuid.UUID) -> WebhookDelivery:
+    async def get_delivery(
+        self, delivery_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> WebhookDelivery:
         delivery = await self.session.get(WebhookDelivery, delivery_id)
         if delivery is None:
             raise WebhookDeliveryNotFoundError(f"Webhook delivery {delivery_id} was not found.")
+        if owner_id is not None:
+            endpoint = await self.session.get(WebhookEndpoint, delivery.endpoint_id)
+            if endpoint is None or endpoint.owner_id != owner_id:
+                raise WebhookDeliveryNotFoundError(
+                    f"Webhook delivery {delivery_id} was not found."
+                )
         return delivery
 
-    async def emit(self, event_type: str, data: dict[str, Any]) -> None:
-        """Persist webhook deliveries in the caller's transaction."""
+    async def emit(self, event_type: str, data: dict[str, Any], *, owner_id: uuid.UUID | None = None) -> None:
+        """Persist webhook deliveries in the caller's transaction.
 
+        Deliveries are owner-scoped: an endpoint only receives events raised
+        by resources it owns. Unowned endpoints form the platform namespace
+        and receive platform-level events.
+        """
+
+        owner_condition = (
+            WebhookEndpoint.owner_id.is_(None)
+            if owner_id is None
+            else WebhookEndpoint.owner_id == owner_id
+        )
         endpoints = list(
             (
                 await self.session.scalars(
@@ -168,6 +214,7 @@ class WebhookService:
                         WebhookEndpoint.enabled.is_(True),
                         WebhookEndpoint.deleted_at.is_(None),
                         WebhookEndpoint.events.contains([event_type]),
+                        owner_condition,
                     )
                 )
             ).all()
@@ -369,7 +416,9 @@ class WebhookDispatcher:
         await self.session.commit()
 
 
-async def emit_webhook(session: AsyncSession, event_type: str, data: dict[str, Any]) -> None:
+async def emit_webhook(
+    session: AsyncSession, event_type: str, data: dict[str, Any], *, owner_id: uuid.UUID | None = None
+) -> None:
     """Queue webhook deliveries inside the caller's transaction."""
 
-    await WebhookService(session).emit(event_type, data)
+    await WebhookService(session).emit(event_type, data, owner_id=owner_id)

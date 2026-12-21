@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Query, Response, status
 
+from relay.api.api_auth import ApiGuard
 from relay.api.deps import SessionDep
 from relay.models.job_status import JobStatus
 from relay.schemas.assignments import AssignmentPage, AssignmentRead
@@ -28,9 +29,12 @@ async def submit_job(
     body: JobCreate,
     session: SessionDep,
     response: Response,
+    principal: ApiGuard,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=255)] = None,
 ) -> JobRead:
-    outcome = await JobService(session).submit_idempotent(body, idempotency_key=idempotency_key)
+    outcome = await JobService(session).submit_idempotent(
+        body, idempotency_key=idempotency_key, owner_id=principal.owner_id
+    )
     if outcome.replayed:
         response.status_code = status.HTTP_200_OK
         response.headers["Idempotent-Replayed"] = "true"
@@ -40,6 +44,7 @@ async def submit_job(
 @router.get("", response_model=JobPage)
 async def list_jobs(
     session: SessionDep,
+    principal: ApiGuard,
     status_filter: Annotated[JobStatus | None, Query(alias="status")] = None,
     queue_id: Annotated[uuid.UUID | None, Query()] = None,
     priority: Annotated[int | None, Query(ge=0, le=100)] = None,
@@ -62,6 +67,7 @@ async def list_jobs(
         limit=limit,
         offset=offset,
         order=order_by,
+        owner_id=principal.owner_id,
     )
     return JobPage(
         items=[JobRead.model_validate(job) for job in items],
@@ -72,28 +78,30 @@ async def list_jobs(
 
 
 @router.get("/{job_id}", response_model=JobRead)
-async def get_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
-    job = await JobService(session).get(job_id)
+async def get_job(job_id: uuid.UUID, session: SessionDep, principal: ApiGuard) -> JobRead:
+    job = await JobService(session).get(job_id, owner_id=principal.owner_id)
     return JobRead.model_validate(job)
 
 
 @router.post("/{job_id}/cancel", response_model=JobRead)
-async def cancel_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
-    job = await JobService(session).cancel(job_id)
+async def cancel_job(job_id: uuid.UUID, session: SessionDep, principal: ApiGuard) -> JobRead:
+    job = await JobService(session).cancel(job_id, owner_id=principal.owner_id)
     return JobRead.model_validate(job)
 
 
 @router.post("/{job_id}/retry", response_model=JobRead)
-async def retry_job(job_id: uuid.UUID, session: SessionDep) -> JobRead:
-    job = await JobService(session).retry(job_id)
+async def retry_job(job_id: uuid.UUID, session: SessionDep, principal: ApiGuard) -> JobRead:
+    job = await JobService(session).retry(job_id, owner_id=principal.owner_id)
     return JobRead.model_validate(job)
 
 
 @router.patch("/{job_id}/retry-policy", response_model=JobRead)
 async def update_retry_policy(
-    job_id: uuid.UUID, body: RetryPolicyUpdate, session: SessionDep
+    job_id: uuid.UUID, body: RetryPolicyUpdate, session: SessionDep, principal: ApiGuard
 ) -> JobRead:
-    job = await JobService(session).update_retry_policy(job_id, body.retry_policy)
+    job = await JobService(session).update_retry_policy(
+        job_id, body.retry_policy, owner_id=principal.owner_id
+    )
     return JobRead.model_validate(job)
 
 
@@ -101,9 +109,11 @@ async def update_retry_policy(
 async def list_job_attempts(
     job_id: uuid.UUID,
     session: SessionDep,
+    principal: ApiGuard,
     limit: LimitParam = 20,
     offset: OffsetParam = 0,
 ) -> AssignmentPage:
+    await JobService(session).get(job_id, owner_id=principal.owner_id)
     attempts, total = await AssignmentService(session).list_for_job(
         job_id, limit=limit, offset=offset
     )
@@ -117,7 +127,8 @@ async def list_job_attempts(
 
 @router.get("/{job_id}/attempts/{attempt_id}", response_model=AssignmentRead)
 async def get_job_attempt(
-    job_id: uuid.UUID, attempt_id: uuid.UUID, session: SessionDep
+    job_id: uuid.UUID, attempt_id: uuid.UUID, session: SessionDep, principal: ApiGuard
 ) -> AssignmentRead:
+    await JobService(session).get(job_id, owner_id=principal.owner_id)
     attempt = await AssignmentService(session).get_attempt(job_id, attempt_id)
     return AssignmentRead.model_validate(attempt)

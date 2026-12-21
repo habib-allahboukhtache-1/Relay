@@ -55,6 +55,7 @@ def build_job(data: JobCreate, queue: Queue) -> Job:
         data.timeout_seconds if data.timeout_seconds is not None else queue.default_timeout_seconds
     )
     return Job(
+        owner_id=queue.owner_id,
         name=data.name,
         task_type=data.task_type,
         queue_id=queue.id,
@@ -82,16 +83,23 @@ class JobService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def submit(self, data: JobCreate) -> Job:
-        return (await self.submit_idempotent(data, idempotency_key=None)).job
+    async def submit(self, data: JobCreate, *, owner_id: uuid.UUID | None = None) -> Job:
+        return (await self.submit_idempotent(data, idempotency_key=None, owner_id=owner_id)).job
 
     async def submit_idempotent(
-        self, data: JobCreate, *, idempotency_key: str | None
+        self,
+        data: JobCreate,
+        *,
+        idempotency_key: str | None,
+        owner_id: uuid.UUID | None = None,
     ) -> SubmissionResult:
+        owner_condition = (
+            Job.owner_id.is_(None) if owner_id is None else Job.owner_id == owner_id
+        )
         fingerprint = submission_fingerprint(data)
         if idempotency_key is not None:
             existing = await self.session.scalar(
-                select(Job).where(Job.idempotency_key == idempotency_key)
+                select(Job).where(Job.idempotency_key == idempotency_key, owner_condition)
             )
             if existing is not None:
                 return self._replay(existing, fingerprint, idempotency_key)
@@ -99,7 +107,7 @@ class JobService:
         queue = await self.session.scalar(
             select(Queue).where(Queue.id == data.queue_id).with_for_update(read=True)
         )
-        if queue is None:
+        if queue is None or (owner_id is not None and queue.owner_id != owner_id):
             raise NotFoundError(f"Queue {data.queue_id} was not found.")
         if not queue.is_active:
             raise QueueInactiveError(f"Queue '{queue.name}' is inactive.")
@@ -125,6 +133,7 @@ class JobService:
                     "task_type": job.task_type,
                     "status": job.status.value,
                 },
+                owner_id=job.owner_id,
             )
             record_job_submitted(queue.name, job.task_type)
             await self.session.commit()
@@ -132,7 +141,7 @@ class JobService:
             await self.session.rollback()
             if idempotency_key is not None:
                 existing = await self.session.scalar(
-                    select(Job).where(Job.idempotency_key == idempotency_key)
+                    select(Job).where(Job.idempotency_key == idempotency_key, owner_condition)
                 )
                 if existing is not None:
                     return self._replay(existing, fingerprint, idempotency_key)
@@ -140,9 +149,9 @@ class JobService:
         await self.session.refresh(job)
         return SubmissionResult(job=job, replayed=False)
 
-    async def get(self, job_id: uuid.UUID) -> Job:
+    async def get(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
         job = await self.session.get(Job, job_id)
-        if job is None:
+        if job is None or (owner_id is not None and job.owner_id != owner_id):
             raise NotFoundError(f"Job {job_id} was not found.")
         return job
 
@@ -159,8 +168,11 @@ class JobService:
         limit: int = 20,
         offset: int = 0,
         order: JobOrder = JobOrder.CREATED_DESC,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[Job], int]:
         conditions = []
+        if owner_id is not None:
+            conditions.append(Job.owner_id == owner_id)
         if status is not None:
             conditions.append(Job.status == status)
         if queue_id is not None:
@@ -203,8 +215,8 @@ class JobService:
         items = list((await self.session.scalars(statement)).all())
         return items, total or 0
 
-    async def cancel(self, job_id: uuid.UUID) -> Job:
-        job = await self._lock(job_id)
+    async def cancel(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
+        job = await self._lock(job_id, owner_id=owner_id)
         now = await database_now(self.session)
 
         if job.status is JobStatus.RUNNING:
@@ -221,13 +233,14 @@ class JobService:
             self.session,
             "job.cancelled",
             {"job_id": str(job.id), "status": job.status.value},
+            owner_id=job.owner_id,
         )
         await self.session.commit()
         await self.session.refresh(job)
         return job
 
-    async def retry(self, job_id: uuid.UUID) -> Job:
-        original = await self._lock(job_id)
+    async def retry(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
+        original = await self._lock(job_id, owner_id=owner_id)
         if original.status not in {JobStatus.FAILED, JobStatus.CANCELLED}:
             raise ConflictError(
                 f"Only FAILED or CANCELLED jobs can be retried, not {original.status.value}."
@@ -241,6 +254,7 @@ class JobService:
             raise QueueInactiveError(f"Queue '{queue.name}' is inactive.")
         now = await database_now(self.session)
         job = Job(
+            owner_id=original.owner_id,
             name=original.name,
             task_type=original.task_type,
             queue_id=original.queue_id,
@@ -268,14 +282,17 @@ class JobService:
                 "status": job.status.value,
                 "replayed_from_job_id": str(original.id),
             },
+            owner_id=job.owner_id,
         )
         record_job_submitted(queue.name, job.task_type)
         await self.session.commit()
         await self.session.refresh(job)
         return job
 
-    async def update_retry_policy(self, job_id: uuid.UUID, policy: RetryPolicy) -> Job:
-        job = await self._lock(job_id)
+    async def update_retry_policy(
+        self, job_id: uuid.UUID, policy: RetryPolicy, *, owner_id: uuid.UUID | None = None
+    ) -> Job:
+        job = await self._lock(job_id, owner_id=owner_id)
         if job.status not in _ACTIVE_RETRYABLE_STATES:
             raise ConflictError(
                 f"Retry policy cannot be changed while the job is {job.status.value}."
@@ -327,9 +344,9 @@ class JobService:
         await self.session.refresh(job)
         return job
 
-    async def _lock(self, job_id: uuid.UUID) -> Job:
+    async def _lock(self, job_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Job:
         job = await self.session.scalar(select(Job).where(Job.id == job_id).with_for_update())
-        if job is None:
+        if job is None or (owner_id is not None and job.owner_id != owner_id):
             raise NotFoundError(f"Job {job_id} was not found.")
         return job
 

@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from relay.api.api_auth import ApiGuard
 from relay.api.deps import SessionDep
 from relay.schemas.logs import JobLogPage, JobLogRead
 from relay.services.job_logs import JobLogService
@@ -18,6 +19,7 @@ OffsetParam = Annotated[int, Query(ge=0)]
 @router.get("/logs", response_model=JobLogPage)
 async def search_logs(
     session: SessionDep,
+    principal: ApiGuard,
     job_id: Annotated[uuid.UUID | None, Query()] = None,
     worker_id: Annotated[uuid.UUID | None, Query()] = None,
     workflow_execution_id: Annotated[uuid.UUID | None, Query()] = None,
@@ -42,6 +44,7 @@ async def search_logs(
         search=q,
         limit=limit,
         offset=offset,
+        owner_id=principal.owner_id,
     )
     return JobLogPage(
         items=[JobLogRead.model_validate(item) for item in items],
@@ -55,11 +58,14 @@ async def search_logs(
 async def job_logs(
     job_id: uuid.UUID,
     session: SessionDep,
+    principal: ApiGuard,
     limit: LimitParam = 50,
     offset: OffsetParam = 0,
 ) -> JobLogPage:
-    await JobService(session).get(job_id)
-    items, total = await JobLogService(session).search(job_id=job_id, limit=limit, offset=offset)
+    await JobService(session).get(job_id, owner_id=principal.owner_id)
+    items, total = await JobLogService(session).search(
+        job_id=job_id, limit=limit, offset=offset, owner_id=principal.owner_id
+    )
     return JobLogPage(
         items=[JobLogRead.model_validate(item) for item in items],
         total=total,

@@ -13,7 +13,12 @@ from relay.models.assignment_status import AssignmentStatus
 from relay.models.dead_letter import DeadLetterEntry
 from relay.models.job import Job
 from relay.models.job_status import JobStatus
-from relay.models.observability import AlertInstance, AlertState, ApiRequestRollup
+from relay.models.observability import (
+    AlertInstance,
+    AlertRule,
+    AlertState,
+    ApiRequestRollup,
+)
 from relay.models.queue import Queue
 from relay.models.worker import Worker, worker_queue_subscriptions
 from relay.models.worker_status import WorkerStatus
@@ -60,58 +65,93 @@ class AnalyticsService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def overview(self, *, window_seconds: int = 3600) -> ObservabilityOverview:
+    async def overview(
+        self, *, window_seconds: int = 3600, owner_id: uuid.UUID | None = None
+    ) -> ObservabilityOverview:
         now = await database_now(self.session)
         start = now - timedelta(seconds=window_seconds)
 
         async def count(statement: Any) -> int:
             return int(await self.session.scalar(statement) or 0)
 
+        def job_scope(statement: Any) -> Any:
+            if owner_id is not None:
+                statement = statement.where(Job.owner_id == owner_id)
+            return statement
+
         submitted = await count(
-            select(func.count()).select_from(Job).where(Job.created_at >= start)
+            job_scope(select(func.count()).select_from(Job).where(Job.created_at >= start))
         )
         completed = await count(
-            select(func.count())
-            .select_from(Job)
-            .where(Job.status == JobStatus.COMPLETED, Job.completed_at >= start)
+            job_scope(
+                select(func.count())
+                .select_from(Job)
+                .where(Job.status == JobStatus.COMPLETED, Job.completed_at >= start)
+            )
         )
         failed = await count(
-            select(func.count())
-            .select_from(Job)
-            .where(Job.status == JobStatus.FAILED, Job.completed_at >= start)
+            job_scope(
+                select(func.count())
+                .select_from(Job)
+                .where(Job.status == JobStatus.FAILED, Job.completed_at >= start)
+            )
         )
         retrying = await count(
-            select(func.count()).select_from(Job).where(Job.status == JobStatus.RETRY_WAIT)
+            job_scope(
+                select(func.count()).select_from(Job).where(Job.status == JobStatus.RETRY_WAIT)
+            )
         )
         backlog = await count(
-            select(func.count()).select_from(Job).where(Job.status == JobStatus.QUEUED)
+            job_scope(
+                select(func.count()).select_from(Job).where(Job.status == JobStatus.QUEUED)
+            )
         )
-        active_workers = await count(
+        worker_scope = (
             select(func.count())
             .select_from(Worker)
             .where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
         )
-        capacity = (
-            await self.session.execute(
-                select(
-                    func.coalesce(func.sum(Worker.max_concurrency), 0),
-                    func.coalesce(func.sum(Worker.active_jobs), 0),
-                ).where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
-            )
-        ).one()
+        capacity_statement = (
+            select(
+                func.coalesce(func.sum(Worker.max_concurrency), 0),
+                func.coalesce(func.sum(Worker.active_jobs), 0),
+            ).where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
+        )
+        if owner_id is not None:
+            worker_scope = worker_scope.where(Worker.owner_id == owner_id)
+            capacity_statement = capacity_statement.where(Worker.owner_id == owner_id)
+        active_workers = await count(worker_scope)
+        capacity = (await self.session.execute(capacity_statement)).one()
         total_slots, used_slots = int(capacity[0]), int(capacity[1])
-        avg_duration = await self.session.scalar(
+        duration_statement = (
             select(func.avg(JobAssignment.duration_ms)).where(
                 JobAssignment.finished_at >= start,
                 JobAssignment.duration_ms.is_not(None),
             )
         )
-        active_alerts = await count(
+        if owner_id is not None:
+            duration_statement = duration_statement.join(
+                Job, Job.id == JobAssignment.job_id
+            ).where(Job.owner_id == owner_id)
+        avg_duration = await self.session.scalar(duration_statement)
+        alert_statement = (
             select(func.count())
             .select_from(AlertInstance)
             .where(AlertInstance.state == AlertState.FIRING)
         )
-        dead_letters = await count(select(func.count()).select_from(DeadLetterEntry))
+        if owner_id is not None:
+            alert_statement = alert_statement.where(
+                AlertInstance.rule_id.in_(
+                    select(AlertRule.id).where(AlertRule.owner_id == owner_id)
+                )
+            )
+        active_alerts = await count(alert_statement)
+        dead_letter_statement = select(func.count()).select_from(DeadLetterEntry)
+        if owner_id is not None:
+            dead_letter_statement = dead_letter_statement.join(
+                Job, DeadLetterEntry.job_id == Job.id
+            ).where(Job.owner_id == owner_id)
+        dead_letters = await count(dead_letter_statement)
         terminal = completed + failed
         return ObservabilityOverview(
             window_seconds=window_seconds,
@@ -137,10 +177,13 @@ class AnalyticsService:
         bucket_seconds: int = 60,
         queue_id: uuid.UUID | None = None,
         task_type: str | None = None,
+        owner_id: uuid.UUID | None = None,
     ) -> MetricSeries:
         now = await database_now(self.session)
         start = now - timedelta(seconds=window_seconds)
         job_filters = []
+        if owner_id is not None:
+            job_filters.append(Job.owner_id == owner_id)
         if queue_id is not None:
             job_filters.append(Job.queue_id == queue_id)
         if task_type:
@@ -247,15 +290,29 @@ class AnalyticsService:
             points=[MetricPoint(bucket=row[0], value=float(row[1] or 0)) for row in rows],
         )
 
-    async def queue_health(self, *, window_seconds: int = 3600) -> list[QueueHealthRead]:
+    async def queue_health(
+        self, *, window_seconds: int = 3600, owner_id: uuid.UUID | None = None
+    ) -> list[QueueHealthRead]:
         now = await database_now(self.session)
         start = now - timedelta(seconds=window_seconds)
-        queues = list((await self.session.scalars(select(Queue).order_by(Queue.name))).all())
+        queue_statement = select(Queue)
+        if owner_id is not None:
+            queue_statement = queue_statement.where(Queue.owner_id == owner_id)
+        queues = list((await self.session.scalars(queue_statement.order_by(Queue.name))).all())
+
+        def job_group(statement: Any) -> Any:
+            if owner_id is not None:
+                statement = statement.where(Job.owner_id == owner_id)
+            return statement
 
         counts: dict[uuid.UUID, dict[str, int]] = {}
         for queue_id, status, count in (
             await self.session.execute(
-                select(Job.queue_id, Job.status, func.count()).group_by(Job.queue_id, Job.status)
+                job_group(
+                    select(Job.queue_id, Job.status, func.count()).group_by(
+                        Job.queue_id, Job.status
+                    )
+                )
             )
         ).all():
             counts.setdefault(queue_id, {})[status.value] = count
@@ -264,35 +321,40 @@ class AnalyticsService:
             queue_id: value
             for queue_id, value in (
                 await self.session.execute(
-                    select(Job.queue_id, func.min(Job.created_at))
-                    .where(Job.status == JobStatus.QUEUED)
-                    .group_by(Job.queue_id)
+                    job_group(
+                        select(Job.queue_id, func.min(Job.created_at))
+                        .where(Job.status == JobStatus.QUEUED)
+                        .group_by(Job.queue_id)
+                    )
                 )
             ).all()
         }
+        waits_statement = (
+            select(
+                Job.queue_id,
+                func.avg(
+                    func.extract("epoch", JobAssignment.claimed_at - Job.created_at) * 1000
+                ),
+            )
+            .join(Job, Job.id == JobAssignment.job_id)
+            .where(JobAssignment.claimed_at >= start)
+            .group_by(Job.queue_id)
+        )
+        if owner_id is not None:
+            waits_statement = waits_statement.where(Job.owner_id == owner_id)
         waits = {
             queue_id: float(value or 0)
-            for queue_id, value in (
-                await self.session.execute(
-                    select(
-                        Job.queue_id,
-                        func.avg(
-                            func.extract("epoch", JobAssignment.claimed_at - Job.created_at) * 1000
-                        ),
-                    )
-                    .join(Job, Job.id == JobAssignment.job_id)
-                    .where(JobAssignment.claimed_at >= start)
-                    .group_by(Job.queue_id)
-                )
-            ).all()
+            for queue_id, value in (await self.session.execute(waits_statement)).all()
         }
         completed = {
             queue_id: count
             for queue_id, count in (
                 await self.session.execute(
-                    select(Job.queue_id, func.count())
-                    .where(Job.status == JobStatus.COMPLETED, Job.completed_at >= start)
-                    .group_by(Job.queue_id)
+                    job_group(
+                        select(Job.queue_id, func.count())
+                        .where(Job.status == JobStatus.COMPLETED, Job.completed_at >= start)
+                        .group_by(Job.queue_id)
+                    )
                 )
             ).all()
         }
@@ -300,25 +362,28 @@ class AnalyticsService:
             queue_id: count
             for queue_id, count in (
                 await self.session.execute(
-                    select(Job.queue_id, func.count())
-                    .where(Job.status == JobStatus.FAILED, Job.completed_at >= start)
-                    .group_by(Job.queue_id)
+                    job_group(
+                        select(Job.queue_id, func.count())
+                        .where(Job.status == JobStatus.FAILED, Job.completed_at >= start)
+                        .group_by(Job.queue_id)
+                    )
                 )
             ).all()
         }
+        capacity_statement = (
+            select(
+                worker_queue_subscriptions.c.queue_id,
+                func.sum(Worker.max_concurrency - Worker.active_jobs),
+            )
+            .join(Worker, Worker.id == worker_queue_subscriptions.c.worker_id)
+            .where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
+            .group_by(worker_queue_subscriptions.c.queue_id)
+        )
+        if owner_id is not None:
+            capacity_statement = capacity_statement.where(Worker.owner_id == owner_id)
         capacity = {
             queue_id: int(value or 0)
-            for queue_id, value in (
-                await self.session.execute(
-                    select(
-                        worker_queue_subscriptions.c.queue_id,
-                        func.sum(Worker.max_concurrency - Worker.active_jobs),
-                    )
-                    .join(Worker, Worker.id == worker_queue_subscriptions.c.worker_id)
-                    .where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
-                    .group_by(worker_queue_subscriptions.c.queue_id)
-                )
-            ).all()
+            for queue_id, value in (await self.session.execute(capacity_statement)).all()
         }
 
         results: list[QueueHealthRead] = []
@@ -369,10 +434,15 @@ class AnalyticsService:
             )
         return results
 
-    async def worker_health(self, *, window_seconds: int = 3600) -> list[WorkerHealthRead]:
+    async def worker_health(
+        self, *, window_seconds: int = 3600, owner_id: uuid.UUID | None = None
+    ) -> list[WorkerHealthRead]:
         now = await database_now(self.session)
         start = now - timedelta(seconds=window_seconds)
-        workers = list((await self.session.scalars(select(Worker).order_by(Worker.name))).all())
+        worker_statement = select(Worker)
+        if owner_id is not None:
+            worker_statement = worker_statement.where(Worker.owner_id == owner_id)
+        workers = list((await self.session.scalars(worker_statement.order_by(Worker.name))).all())
         aggregates = {
             row[0]: row
             for row in (
@@ -424,42 +494,48 @@ class AnalyticsService:
             )
         return results
 
-    async def workflow_health(self, *, window_seconds: int = 3600) -> WorkflowHealthRead:
+    async def workflow_health(
+        self, *, window_seconds: int = 3600, owner_id: uuid.UUID | None = None
+    ) -> WorkflowHealthRead:
         now = await database_now(self.session)
         start = now - timedelta(seconds=window_seconds)
+        workflow_status_statement = select(Workflow.status, func.count()).group_by(
+            Workflow.status
+        )
+        if owner_id is not None:
+            workflow_status_statement = workflow_status_statement.where(
+                Workflow.owner_id == owner_id
+            )
         status_counts = {
             status.value: count
-            for status, count in (
-                await self.session.execute(
-                    select(Workflow.status, func.count()).group_by(Workflow.status)
-                )
-            ).all()
+            for status, count in (await self.session.execute(workflow_status_statement)).all()
         }
-        rows = (
-            await self.session.execute(
-                select(
-                    func.count().filter(WorkflowExecution.started_at >= start),
-                    func.count().filter(
-                        WorkflowExecution.status == WorkflowExecutionStatus.COMPLETED,
-                        WorkflowExecution.completed_at >= start,
-                    ),
-                    func.count().filter(
-                        WorkflowExecution.status == WorkflowExecutionStatus.FAILED,
-                        WorkflowExecution.completed_at >= start,
-                    ),
-                    func.count().filter(
-                        WorkflowExecution.status == WorkflowExecutionStatus.CANCELLED,
-                        WorkflowExecution.completed_at >= start,
-                    ),
-                    func.avg(
-                        func.extract(
-                            "epoch", WorkflowExecution.completed_at - WorkflowExecution.started_at
-                        )
-                        * 1000
-                    ).filter(WorkflowExecution.completed_at.is_not(None)),
+        execution_statement = select(
+            func.count().filter(WorkflowExecution.started_at >= start),
+            func.count().filter(
+                WorkflowExecution.status == WorkflowExecutionStatus.COMPLETED,
+                WorkflowExecution.completed_at >= start,
+            ),
+            func.count().filter(
+                WorkflowExecution.status == WorkflowExecutionStatus.FAILED,
+                WorkflowExecution.completed_at >= start,
+            ),
+            func.count().filter(
+                WorkflowExecution.status == WorkflowExecutionStatus.CANCELLED,
+                WorkflowExecution.completed_at >= start,
+            ),
+            func.avg(
+                func.extract(
+                    "epoch", WorkflowExecution.completed_at - WorkflowExecution.started_at
                 )
-            )
-        ).one()
+                * 1000
+            ).filter(WorkflowExecution.completed_at.is_not(None)),
+        )
+        if owner_id is not None:
+            execution_statement = execution_statement.join(
+                Workflow, Workflow.id == WorkflowExecution.workflow_id
+            ).where(Workflow.owner_id == owner_id)
+        rows = (await self.session.execute(execution_statement)).one()
         return WorkflowHealthRead(
             status_counts=status_counts,
             executions_started=int(rows[0] or 0),

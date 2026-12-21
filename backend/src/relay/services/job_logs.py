@@ -2,9 +2,10 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from relay.models.job import Job
 from relay.models.observability import JobLogEntry
 from relay.observability.tracing import current_trace_id
 from relay.schemas.logs import TaskLogEntry
@@ -77,8 +78,13 @@ class JobLogService:
         search: str | None = None,
         limit: int = 50,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[JobLogEntry], int]:
-        conditions = []
+        conditions: list[ColumnElement[bool]] = []
+        if owner_id is not None:
+            conditions.append(
+                JobLogEntry.job_id.in_(select(Job.id).where(Job.owner_id == owner_id))
+            )
         if job_id is not None:
             conditions.append(JobLogEntry.job_id == job_id)
         if worker_id is not None:

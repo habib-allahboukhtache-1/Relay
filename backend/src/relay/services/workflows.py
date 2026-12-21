@@ -54,19 +54,25 @@ class WorkflowService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def validate_definition(self, definition: WorkflowDefinition) -> None:
+    async def validate_definition(
+        self, definition: WorkflowDefinition, *, owner_id: uuid.UUID | None = None
+    ) -> None:
         queue_ids = {step.queue_id for step in definition.steps}
-        found = set(
-            (await self.session.scalars(select(Queue.id).where(Queue.id.in_(queue_ids)))).all()
-        )
+        statement = select(Queue.id).where(Queue.id.in_(queue_ids))
+        if owner_id is not None:
+            statement = statement.where(Queue.owner_id == owner_id)
+        found = set((await self.session.scalars(statement)).all())
         missing = queue_ids - found
         if missing:
             raise NotFoundError(f"Queues not found: {', '.join(str(item) for item in missing)}")
 
-    async def create(self, data: WorkflowCreate) -> Workflow:
+    async def create(
+        self, data: WorkflowCreate, *, owner_id: uuid.UUID | None = None
+    ) -> Workflow:
         definition = data.definition
-        await self.validate_definition(definition)
+        await self.validate_definition(definition, owner_id=owner_id)
         workflow = Workflow(
+            owner_id=owner_id,
             name=definition.name,
             description=definition.description,
             status=WorkflowStatus.DRAFT,
@@ -91,9 +97,9 @@ class WorkflowService:
         await self.session.refresh(workflow)
         return workflow
 
-    async def get(self, workflow_id: uuid.UUID) -> Workflow:
+    async def get(self, workflow_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Workflow:
         workflow = await self.session.get(Workflow, workflow_id)
-        if workflow is None:
+        if workflow is None or (owner_id is not None and workflow.owner_id != owner_id):
             raise NotFoundError(f"Workflow {workflow_id} was not found.")
         return workflow
 
@@ -104,8 +110,11 @@ class WorkflowService:
         search: str | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[Workflow], int]:
         conditions = []
+        if owner_id is not None:
+            conditions.append(Workflow.owner_id == owner_id)
         if status is not None:
             conditions.append(Workflow.status == status)
         if search:
@@ -126,8 +135,10 @@ class WorkflowService:
         )
         return items, total or 0
 
-    async def update(self, workflow_id: uuid.UUID, data: WorkflowUpdate) -> Workflow:
-        workflow = await self._lock_workflow(workflow_id)
+    async def update(
+        self, workflow_id: uuid.UUID, data: WorkflowUpdate, *, owner_id: uuid.UUID | None = None
+    ) -> Workflow:
+        workflow = await self._lock_workflow(workflow_id, owner_id=owner_id)
         changes = data.model_dump(exclude_unset=True)
         if "metadata" in changes:
             workflow.workflow_metadata = changes.pop("metadata")
@@ -142,10 +153,10 @@ class WorkflowService:
         return workflow
 
     async def create_version(
-        self, workflow_id: uuid.UUID, data: WorkflowVersionCreate
+        self, workflow_id: uuid.UUID, data: WorkflowVersionCreate, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowVersion:
-        workflow = await self._lock_workflow(workflow_id)
-        await self.validate_definition(data.definition)
+        workflow = await self._lock_workflow(workflow_id, owner_id=owner_id)
+        await self.validate_definition(data.definition, owner_id=owner_id)
         version = WorkflowVersion(
             workflow_id=workflow.id,
             version=workflow.latest_version + 1,
@@ -159,9 +170,9 @@ class WorkflowService:
         return version
 
     async def get_version(
-        self, workflow_id: uuid.UUID, version: int | None = None
+        self, workflow_id: uuid.UUID, version: int | None = None, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowVersion:
-        workflow = await self.get(workflow_id)
+        workflow = await self.get(workflow_id, owner_id=owner_id)
         number = version or workflow.latest_version
         found = await self.session.scalar(
             select(WorkflowVersion).where(
@@ -173,12 +184,13 @@ class WorkflowService:
             raise NotFoundError(f"Workflow version {number} was not found.")
         return found
 
-    async def activate(self, workflow_id: uuid.UUID) -> Workflow:
-        workflow = await self._lock_workflow(workflow_id)
+    async def activate(self, workflow_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Workflow:
+        workflow = await self._lock_workflow(workflow_id, owner_id=owner_id)
         if not can_transition_workflow(workflow.status, WorkflowStatus.ACTIVE):
             raise ConflictError(f"Workflow cannot be activated from {workflow.status.value}.")
         await self.validate_definition(
-            WorkflowDefinition.model_validate((await self.get_version(workflow.id)).definition)
+            WorkflowDefinition.model_validate((await self.get_version(workflow.id)).definition),
+            owner_id=owner_id,
         )
         workflow.status = WorkflowStatus.ACTIVE
         workflow.activated_at = await database_now(self.session)
@@ -187,14 +199,14 @@ class WorkflowService:
         return workflow
 
     async def start_execution(
-        self, workflow_id: uuid.UUID, data: WorkflowExecutionCreate
+        self, workflow_id: uuid.UUID, data: WorkflowExecutionCreate, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowExecution:
-        workflow = await self._lock_workflow(workflow_id)
+        workflow = await self._lock_workflow(workflow_id, owner_id=owner_id)
         if workflow.status is not WorkflowStatus.ACTIVE:
             raise ConflictError(
                 f"Workflow must be ACTIVE to start an execution, not {workflow.status.value}."
             )
-        version = await self.get_version(workflow.id, data.version)
+        version = await self.get_version(workflow.id, data.version, owner_id=owner_id)
         definition = WorkflowDefinition.model_validate(version.definition)
         now = await database_now(self.session)
         execution = WorkflowExecution(
@@ -230,15 +242,16 @@ class WorkflowService:
                 "execution_id": str(execution.id),
                 "version": version.version,
             },
+            owner_id=workflow.owner_id,
         )
         await self.session.commit()
         await self.session.refresh(execution)
         return execution
 
     async def pause(
-        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None
+        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowExecution:
-        execution = await self._lock_execution(workflow_id, execution_id)
+        execution = await self._lock_execution(workflow_id, execution_id, owner_id=owner_id)
         if execution.status is not WorkflowExecutionStatus.RUNNING:
             raise ConflictError("Only a running execution can be paused.")
         now = await database_now(self.session)
@@ -252,9 +265,9 @@ class WorkflowService:
         return execution
 
     async def resume(
-        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None
+        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowExecution:
-        execution = await self._lock_execution(workflow_id, execution_id)
+        execution = await self._lock_execution(workflow_id, execution_id, owner_id=owner_id)
         if execution.status is not WorkflowExecutionStatus.PAUSED:
             raise ConflictError("Only a paused execution can be resumed.")
         now = await database_now(self.session)
@@ -273,9 +286,9 @@ class WorkflowService:
         return execution
 
     async def cancel(
-        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None
+        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowExecution:
-        execution = await self._lock_execution(workflow_id, execution_id)
+        execution = await self._lock_execution(workflow_id, execution_id, owner_id=owner_id)
         if execution.status.is_terminal:
             return execution
         now = await database_now(self.session)
@@ -308,6 +321,7 @@ class WorkflowService:
                 "workflow_id": str(workflow_id),
                 "execution_id": str(execution.id),
             },
+            owner_id=workflow.owner_id,
         )
         await self.session.commit()
 
@@ -323,10 +337,16 @@ class WorkflowService:
         await self.session.refresh(execution)
         return execution
 
-    async def get_execution(self, execution_id: uuid.UUID) -> WorkflowExecution:
+    async def get_execution(
+        self, execution_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> WorkflowExecution:
         execution = await self.session.get(WorkflowExecution, execution_id)
         if execution is None:
             raise NotFoundError(f"Workflow execution {execution_id} was not found.")
+        if owner_id is not None:
+            workflow = await self.session.get(Workflow, execution.workflow_id)
+            if workflow is None or workflow.owner_id != owner_id:
+                raise NotFoundError(f"Workflow execution {execution_id} was not found.")
         return execution
 
     async def list_executions(
@@ -336,8 +356,9 @@ class WorkflowService:
         status: WorkflowExecutionStatus | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[WorkflowExecution], int]:
-        await self.get(workflow_id)
+        await self.get(workflow_id, owner_id=owner_id)
         conditions = [WorkflowExecution.workflow_id == workflow_id]
         if status is not None:
             conditions.append(WorkflowExecution.status == status)
@@ -358,9 +379,9 @@ class WorkflowService:
         return items, total or 0
 
     async def list_steps(
-        self, execution_id: uuid.UUID
+        self, execution_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
     ) -> tuple[WorkflowExecution, list[WorkflowStepExecution], WorkflowDefinition]:
-        execution = await self.get_execution(execution_id)
+        execution = await self.get_execution(execution_id, owner_id=owner_id)
         version = await self.session.get(WorkflowVersion, execution.workflow_version_id)
         assert version is not None
         steps = list(
@@ -377,14 +398,14 @@ class WorkflowService:
         return execution, steps, WorkflowDefinition.model_validate(version.definition)
 
     async def graph(
-        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None
+        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None = None, *, owner_id: uuid.UUID | None = None
     ) -> WorkflowGraph:
-        workflow = await self.get(workflow_id)
-        version = await self.get_version(workflow.id)
+        workflow = await self.get(workflow_id, owner_id=owner_id)
+        version = await self.get_version(workflow.id, owner_id=owner_id)
         definition = WorkflowDefinition.model_validate(version.definition)
         statuses: dict[str, StepExecutionStatus] = {}
         if execution_id is not None:
-            _, steps, _ = await self.list_steps(execution_id)
+            _, steps, _ = await self.list_steps(execution_id, owner_id=owner_id)
             statuses = {step.step_id: step.status for step in steps}
         return WorkflowGraph(
             workflow_id=workflow.id,
@@ -405,17 +426,24 @@ class WorkflowService:
             ],
         )
 
-    async def _lock_workflow(self, workflow_id: uuid.UUID) -> Workflow:
+    async def _lock_workflow(
+        self, workflow_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> Workflow:
         workflow = await self.session.scalar(
             select(Workflow).where(Workflow.id == workflow_id).with_for_update()
         )
-        if workflow is None:
+        if workflow is None or (owner_id is not None and workflow.owner_id != owner_id):
             raise NotFoundError(f"Workflow {workflow_id} was not found.")
         return workflow
 
     async def _lock_execution(
-        self, workflow_id: uuid.UUID, execution_id: uuid.UUID | None
+        self,
+        workflow_id: uuid.UUID,
+        execution_id: uuid.UUID | None,
+        *,
+        owner_id: uuid.UUID | None = None,
     ) -> WorkflowExecution:
+        await self._lock_workflow(workflow_id, owner_id=owner_id)
         statement = select(WorkflowExecution).where(WorkflowExecution.workflow_id == workflow_id)
         if execution_id is not None:
             statement = statement.where(WorkflowExecution.id == execution_id)
@@ -689,6 +717,7 @@ class WorkflowOrchestrator:
                 "status": execution.status.value,
                 "failed_steps": [step.step_id for step in failed],
             },
+            owner_id=workflow.owner_id if workflow is not None else None,
         )
         duration_seconds = (
             max(0.0, (now - execution.started_at).total_seconds())

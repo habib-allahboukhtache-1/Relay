@@ -119,16 +119,19 @@ uv run ruff check .
 uv run mypy src
 ```
 
-Database-backed tests require `RELAY_TEST_DATABASE_URL` pointing at a disposable PostgreSQL database:
+Database-backed tests require `RELAY_TEST_DATABASE_URL` pointing at a disposable PostgreSQL database. Use a database dedicated to tests (never the dev one — the dev API's background loops will contend with the suite's `TRUNCATE` and cause deadlocks):
 
 ```sh
-RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay uv run pytest
+docker exec relay-postgres psql -U relay -d postgres -c "CREATE DATABASE relay_test OWNER relay;"
+cd backend
+RELAY_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run alembic upgrade head
+RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run pytest
 ```
 
 Multi-process worker tests additionally require `RELAY_DISTRIBUTED_TESTS=1`; they start a real uvicorn server and independent worker processes:
 
 ```sh
-RELAY_DISTRIBUTED_TESTS=1 RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay uv run pytest
+RELAY_DISTRIBUTED_TESTS=1 RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run pytest
 ```
 
 On PowerShell, set the variables with `$env:NAME='...'` first. The suite truncates jobs, queues, workers, subscriptions, and assignments between tests, so never point it at data you want to keep.

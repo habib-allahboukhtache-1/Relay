@@ -43,13 +43,14 @@ class WorkerService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def register(self, data: WorkerRegister) -> tuple[Worker, str]:
+    async def register(
+        self, data: WorkerRegister, *, owner_id: uuid.UUID | None = None
+    ) -> tuple[Worker, str]:
+        queue_statement = select(Queue).where(Queue.name.in_(data.supported_queues))
+        if owner_id is not None:
+            queue_statement = queue_statement.where(Queue.owner_id == owner_id)
         queues = list(
-            (
-                await self.session.scalars(
-                    select(Queue).where(Queue.name.in_(data.supported_queues)).order_by(Queue.name)
-                )
-            ).all()
+            (await self.session.scalars(queue_statement.order_by(Queue.name))).all()
         )
         missing = sorted(set(data.supported_queues) - {queue.name for queue in queues})
         if missing:
@@ -57,9 +58,10 @@ class WorkerService:
 
         now = await database_now(self.session)
         token = generate_worker_token()
-        existing = await self.session.scalar(
-            select(Worker).where(Worker.name == data.name).with_for_update()
-        )
+        existing_statement = select(Worker).where(Worker.name == data.name)
+        if owner_id is not None:
+            existing_statement = existing_statement.where(Worker.owner_id == owner_id)
+        existing = await self.session.scalar(existing_statement.with_for_update())
 
         if existing is not None:
             if existing.status is not WorkerStatus.OFFLINE:
@@ -92,6 +94,7 @@ class WorkerService:
             worker = existing
         else:
             worker = Worker(
+                owner_id=owner_id,
                 name=data.name,
                 hostname=data.hostname,
                 version=data.version,
@@ -135,6 +138,7 @@ class WorkerService:
                     "max_concurrency": worker.max_concurrency,
                     "supported_queues": data.supported_queues,
                 },
+                owner_id=worker.owner_id,
             )
             record_worker_registration()
             await self.session.commit()
@@ -232,8 +236,8 @@ class WorkerService:
         await self.session.refresh(worker)
         return worker, now, lease_expires_at, cancelled_assignment_ids
 
-    async def request_drain(self, worker_id: uuid.UUID) -> Worker:
-        worker = await self._lock(worker_id, with_queues=True)
+    async def request_drain(self, worker_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Worker:
+        worker = await self._lock(worker_id, with_queues=True, owner_id=owner_id)
         now = await database_now(self.session)
         if worker.status is WorkerStatus.OFFLINE:
             raise InvalidWorkerTransitionError(
@@ -246,8 +250,8 @@ class WorkerService:
         await self.session.refresh(worker)
         return worker
 
-    async def resume(self, worker_id: uuid.UUID) -> Worker:
-        worker = await self._lock(worker_id, with_queues=True)
+    async def resume(self, worker_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Worker:
+        worker = await self._lock(worker_id, with_queues=True, owner_id=owner_id)
         now = await database_now(self.session)
         if worker.status is not WorkerStatus.DRAINING:
             raise InvalidWorkerTransitionError(
@@ -264,8 +268,8 @@ class WorkerService:
         await self.session.refresh(worker)
         return worker
 
-    async def deregister(self, worker_id: uuid.UUID) -> Worker:
-        worker = await self._lock(worker_id, with_queues=True)
+    async def deregister(self, worker_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Worker:
+        worker = await self._lock(worker_id, with_queues=True, owner_id=owner_id)
         now = await database_now(self.session)
 
         if worker.active_jobs > 0:
@@ -285,16 +289,17 @@ class WorkerService:
             self.session,
             "worker.offline",
             {"worker_id": str(worker.id), "worker_name": worker.name},
+            owner_id=worker.owner_id,
         )
         await self.session.commit()
         await self.session.refresh(worker)
         return worker
 
-    async def get(self, worker_id: uuid.UUID) -> Worker:
+    async def get(self, worker_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Worker:
         worker = await self.session.scalar(
             select(Worker).options(selectinload(Worker.subscriptions)).where(Worker.id == worker_id)
         )
-        if worker is None:
+        if worker is None or (owner_id is not None and worker.owner_id != owner_id):
             raise NotFoundError(f"Worker {worker_id} was not found.")
         return worker
 
@@ -305,8 +310,11 @@ class WorkerService:
         search: str | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[Worker], int]:
         conditions = []
+        if owner_id is not None:
+            conditions.append(Worker.owner_id == owner_id)
         if status is not None:
             conditions.append(Worker.status == status)
         if search:
@@ -375,6 +383,7 @@ class WorkerService:
                     self.session,
                     "worker.offline",
                     {"worker_id": str(worker.id), "worker_name": worker.name},
+                    owner_id=worker.owner_id,
                 )
                 offline += 1
         await self.session.commit()
@@ -384,12 +393,14 @@ class WorkerService:
             workers_marked_offline=offline,
         )
 
-    async def _lock(self, worker_id: uuid.UUID, *, with_queues: bool = False) -> Worker:
+    async def _lock(
+        self, worker_id: uuid.UUID, *, with_queues: bool = False, owner_id: uuid.UUID | None = None
+    ) -> Worker:
         statement = select(Worker).where(Worker.id == worker_id)
         if with_queues:
             statement = statement.options(selectinload(Worker.subscriptions))
         worker = await self.session.scalar(statement.with_for_update())
-        if worker is None:
+        if worker is None or (owner_id is not None and worker.owner_id != owner_id):
             raise NotFoundError(f"Worker {worker_id} was not found.")
         return worker
 

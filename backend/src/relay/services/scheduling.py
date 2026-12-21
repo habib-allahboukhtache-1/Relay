@@ -104,9 +104,11 @@ class ScheduleService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create(self, data: ScheduleCreate) -> Schedule:
+    async def create(
+        self, data: ScheduleCreate, *, owner_id: uuid.UUID | None = None
+    ) -> Schedule:
         queue = await self.session.get(Queue, data.queue_id)
-        if queue is None:
+        if queue is None or (owner_id is not None and queue.owner_id != owner_id):
             raise NotFoundError(f"Queue {data.queue_id} was not found.")
         now = await database_now(self.session)
         next_run = initial_next_run(
@@ -121,6 +123,7 @@ class ScheduleService:
             raise InvalidScheduleError("The schedule window contains no future occurrence.")
 
         schedule = Schedule(
+            owner_id=queue.owner_id,
             name=data.name,
             description=data.description,
             queue_id=data.queue_id,
@@ -152,9 +155,9 @@ class ScheduleService:
         await self.session.refresh(schedule)
         return schedule
 
-    async def get(self, schedule_id: uuid.UUID) -> Schedule:
+    async def get(self, schedule_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> Schedule:
         schedule = await self.session.get(Schedule, schedule_id)
-        if schedule is None:
+        if schedule is None or (owner_id is not None and schedule.owner_id != owner_id):
             raise NotFoundError(f"Schedule {schedule_id} was not found.")
         return schedule
 
@@ -167,8 +170,11 @@ class ScheduleService:
         include_archived: bool = False,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[Schedule], int]:
         conditions: list[ColumnElement[bool]] = []
+        if owner_id is not None:
+            conditions.append(Schedule.owner_id == owner_id)
         if not include_archived:
             conditions.append(Schedule.archived_at.is_(None))
         if enabled is not None:
@@ -193,9 +199,11 @@ class ScheduleService:
         )
         return items, total or 0
 
-    async def update(self, schedule_id: uuid.UUID, data: ScheduleUpdate) -> Schedule:
+    async def update(
+        self, schedule_id: uuid.UUID, data: ScheduleUpdate, *, owner_id: uuid.UUID | None = None
+    ) -> Schedule:
         schedule = await self.session.get(Schedule, schedule_id, with_for_update=True)
-        if schedule is None:
+        if schedule is None or (owner_id is not None and schedule.owner_id != owner_id):
             raise NotFoundError(f"Schedule {schedule_id} was not found.")
         if schedule.archived_at is not None:
             raise InvalidScheduleError("Archived schedules cannot be edited.")
@@ -205,6 +213,10 @@ class ScheduleService:
             {"kind", "interval_seconds", "cron_expression", "timezone", "starts_at", "ends_at"}
             & changes.keys()
         )
+        if owner_id is not None and "queue_id" in changes and changes["queue_id"] is not None:
+            target = await self.session.get(Queue, changes["queue_id"])
+            if target is None or target.owner_id != owner_id:
+                raise NotFoundError(f"Queue {changes['queue_id']} was not found.")
         for field, value in changes.items():
             if field == "metadata":
                 schedule.job_metadata = value
@@ -243,9 +255,11 @@ class ScheduleService:
         await self.session.refresh(schedule)
         return schedule
 
-    async def set_enabled(self, schedule_id: uuid.UUID, *, enabled: bool) -> Schedule:
+    async def set_enabled(
+        self, schedule_id: uuid.UUID, *, enabled: bool, owner_id: uuid.UUID | None = None
+    ) -> Schedule:
         schedule = await self.session.get(Schedule, schedule_id, with_for_update=True)
-        if schedule is None:
+        if schedule is None or (owner_id is not None and schedule.owner_id != owner_id):
             raise NotFoundError(f"Schedule {schedule_id} was not found.")
         if schedule.archived_at is not None:
             raise InvalidScheduleError("Archived schedules cannot be enabled.")
@@ -254,9 +268,11 @@ class ScheduleService:
         await self.session.refresh(schedule)
         return schedule
 
-    async def archive(self, schedule_id: uuid.UUID) -> Schedule:
+    async def archive(
+        self, schedule_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> Schedule:
         schedule = await self.session.get(Schedule, schedule_id, with_for_update=True)
-        if schedule is None:
+        if schedule is None or (owner_id is not None and schedule.owner_id != owner_id):
             raise NotFoundError(f"Schedule {schedule_id} was not found.")
         if schedule.archived_at is None:
             now = await database_now(self.session)
@@ -266,8 +282,10 @@ class ScheduleService:
             await self.session.refresh(schedule)
         return schedule
 
-    async def next_occurrences(self, schedule_id: uuid.UUID, *, count: int = 5) -> list[datetime]:
-        schedule = await self.get(schedule_id)
+    async def next_occurrences(
+        self, schedule_id: uuid.UUID, *, count: int = 5, owner_id: uuid.UUID | None = None
+    ) -> list[datetime]:
+        schedule = await self.get(schedule_id, owner_id=owner_id)
         now = await database_now(self.session)
         cursor = (
             schedule.next_run_at if schedule.next_run_at > now else next_after_now(schedule, now)
@@ -281,9 +299,9 @@ class ScheduleService:
         return occurrences
 
     async def history(
-        self, schedule_id: uuid.UUID, *, limit: int = 20, offset: int = 0
+        self, schedule_id: uuid.UUID, *, limit: int = 20, offset: int = 0, owner_id: uuid.UUID | None = None
     ) -> tuple[list[ScheduleExecution], int]:
-        await self.get(schedule_id)
+        await self.get(schedule_id, owner_id=owner_id)
         total = await self.session.scalar(
             select(func.count())
             .select_from(ScheduleExecution)
@@ -485,6 +503,7 @@ class ScheduleRunner:
                 "job_id": str(job.id),
                 "misfired": misfired,
             },
+            owner_id=schedule.owner_id,
         )
         record_schedule_occurrence("CREATED")
         return job

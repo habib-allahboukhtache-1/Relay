@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 
 from relay.api.deps import SessionDep
-from relay.api.worker_auth import WorkerDep
+from relay.api.worker_auth import RegisterPrincipal, WorkerDep
 from relay.core.config import settings
 from relay.schemas.workers import (
     WorkerHeartbeat,
@@ -20,8 +20,10 @@ router = APIRouter(prefix="/internal/v1/workers", tags=["internal-workers"])
     response_model=WorkerRegistration,
     status_code=status.HTTP_201_CREATED,
 )
-async def register_worker(body: WorkerRegister, session: SessionDep) -> WorkerRegistration:
-    worker, token = await WorkerService(session).register(body)
+async def register_worker(
+    body: WorkerRegister, session: SessionDep, principal: RegisterPrincipal
+) -> WorkerRegistration:
+    worker, token = await WorkerService(session).register(body, owner_id=principal.owner_id)
     return WorkerRegistration(
         worker_id=worker.id,
         name=worker.name,

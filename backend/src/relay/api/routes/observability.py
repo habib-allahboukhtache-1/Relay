@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from relay.api.api_auth import ApiGuard
 from relay.api.deps import SessionDep
 from relay.schemas.analytics import (
     ApiPerformanceRead,
@@ -30,9 +31,11 @@ WindowParam = Annotated[int, Query(ge=60, le=2_592_000)]
 
 @router.get("/observability/overview", response_model=ObservabilityOverview)
 async def overview(
-    session: SessionDep, window_seconds: WindowParam = 3600
+    session: SessionDep, principal: ApiGuard, window_seconds: WindowParam = 3600
 ) -> ObservabilityOverview:
-    return await AnalyticsService(session).overview(window_seconds=window_seconds)
+    return await AnalyticsService(session).overview(
+        window_seconds=window_seconds, owner_id=principal.owner_id
+    )
 
 
 @router.get("/observability/metrics", response_model=list[MetricCatalogItem])
@@ -43,6 +46,7 @@ async def metric_catalog() -> list[MetricCatalogItem]:
 @router.get("/observability/series", response_model=MetricSeries)
 async def metric_series(
     session: SessionDep,
+    principal: ApiGuard,
     metric: Annotated[str, Query(max_length=50)],
     window_seconds: WindowParam = 3600,
     bucket_seconds: Annotated[int, Query(ge=10, le=86_400)] = 60,
@@ -55,28 +59,35 @@ async def metric_series(
         bucket_seconds=bucket_seconds,
         queue_id=queue_id,
         task_type=task_type,
+        owner_id=principal.owner_id,
     )
 
 
 @router.get("/observability/queues", response_model=list[QueueHealthRead])
 async def queue_health(
-    session: SessionDep, window_seconds: WindowParam = 3600
+    session: SessionDep, principal: ApiGuard, window_seconds: WindowParam = 3600
 ) -> list[QueueHealthRead]:
-    return await AnalyticsService(session).queue_health(window_seconds=window_seconds)
+    return await AnalyticsService(session).queue_health(
+        window_seconds=window_seconds, owner_id=principal.owner_id
+    )
 
 
 @router.get("/observability/workers", response_model=list[WorkerHealthRead])
 async def worker_health(
-    session: SessionDep, window_seconds: WindowParam = 3600
+    session: SessionDep, principal: ApiGuard, window_seconds: WindowParam = 3600
 ) -> list[WorkerHealthRead]:
-    return await AnalyticsService(session).worker_health(window_seconds=window_seconds)
+    return await AnalyticsService(session).worker_health(
+        window_seconds=window_seconds, owner_id=principal.owner_id
+    )
 
 
 @router.get("/observability/workflows", response_model=WorkflowHealthRead)
 async def workflow_health(
-    session: SessionDep, window_seconds: WindowParam = 3600
+    session: SessionDep, principal: ApiGuard, window_seconds: WindowParam = 3600
 ) -> WorkflowHealthRead:
-    return await AnalyticsService(session).workflow_health(window_seconds=window_seconds)
+    return await AnalyticsService(session).workflow_health(
+        window_seconds=window_seconds, owner_id=principal.owner_id
+    )
 
 
 @router.get("/observability/api", response_model=ApiPerformanceRead)
@@ -94,6 +105,7 @@ async def system_health(session: SessionDep) -> SystemHealthRead:
 @router.get("/traces", response_model=TraceListPage)
 async def list_traces(
     session: SessionDep,
+    principal: ApiGuard,
     service: Annotated[str | None, Query(max_length=50)] = None,
     status: Annotated[str | None, Query(pattern=r"^(UNSET|OK|ERROR)$")] = None,
     start: Annotated[datetime | None, Query()] = None,
@@ -108,6 +120,7 @@ async def list_traces(
         end=end,
         limit=limit,
         offset=offset,
+        owner_id=principal.owner_id,
     )
     return TraceListPage(
         items=[TraceSummary.model_validate(item) for item in items],
@@ -118,8 +131,10 @@ async def list_traces(
 
 
 @router.get("/traces/{trace_id}", response_model=TraceDetail)
-async def get_trace(trace_id: str, session: SessionDep) -> TraceDetail:
-    spans = await TraceService(session).get_trace(trace_id)
+async def get_trace(
+    trace_id: str, session: SessionDep, principal: ApiGuard
+) -> TraceDetail:
+    spans = await TraceService(session).get_trace(trace_id, owner_id=principal.owner_id)
     if not spans:
         raise NotFoundError(f"Trace {trace_id} was not found.")
     return TraceDetail(

@@ -21,7 +21,7 @@ from relay.models.observability import (
     AlertState,
     ApiRequestRollup,
 )
-from relay.models.webhook import WebhookDelivery, WebhookDeliveryStatus
+from relay.models.webhook import WebhookDelivery, WebhookDeliveryStatus, WebhookEndpoint
 from relay.models.worker import Worker
 from relay.models.worker_status import WorkerStatus
 from relay.schemas.alerts import AlertOperator, AlertRuleCreate, AlertRuleUpdate
@@ -34,8 +34,10 @@ class AlertService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def create_rule(self, data: AlertRuleCreate) -> AlertRule:
-        rule = AlertRule(**data.model_dump())
+    async def create_rule(
+        self, data: AlertRuleCreate, *, owner_id: uuid.UUID | None = None
+    ) -> AlertRule:
+        rule = AlertRule(owner_id=owner_id, **data.model_dump())
         self.session.add(rule)
         try:
             await self.session.commit()
@@ -45,26 +47,39 @@ class AlertService:
         await self.session.refresh(rule)
         return rule
 
-    async def list_rules(self, *, limit: int = 20, offset: int = 0) -> tuple[list[AlertRule], int]:
-        total = await self.session.scalar(select(func.count()).select_from(AlertRule))
+    async def list_rules(
+        self, *, limit: int = 20, offset: int = 0, owner_id: uuid.UUID | None = None
+    ) -> tuple[list[AlertRule], int]:
+        conditions = []
+        if owner_id is not None:
+            conditions.append(AlertRule.owner_id == owner_id)
+        total = await self.session.scalar(
+            select(func.count()).select_from(AlertRule).where(*conditions)
+        )
         items = list(
             (
                 await self.session.scalars(
-                    select(AlertRule).order_by(AlertRule.name.asc()).limit(limit).offset(offset)
+                    select(AlertRule)
+                    .where(*conditions)
+                    .order_by(AlertRule.name.asc())
+                    .limit(limit)
+                    .offset(offset)
                 )
             ).all()
         )
         return items, total or 0
 
-    async def get_rule(self, rule_id: uuid.UUID) -> AlertRule:
+    async def get_rule(self, rule_id: uuid.UUID, *, owner_id: uuid.UUID | None = None) -> AlertRule:
         rule = await self.session.get(AlertRule, rule_id)
-        if rule is None:
+        if rule is None or (owner_id is not None and rule.owner_id != owner_id):
             raise NotFoundError(f"Alert rule {rule_id} was not found.")
         return rule
 
-    async def update_rule(self, rule_id: uuid.UUID, data: AlertRuleUpdate) -> AlertRule:
+    async def update_rule(
+        self, rule_id: uuid.UUID, data: AlertRuleUpdate, *, owner_id: uuid.UUID | None = None
+    ) -> AlertRule:
         rule = await self.session.get(AlertRule, rule_id, with_for_update=True)
-        if rule is None:
+        if rule is None or (owner_id is not None and rule.owner_id != owner_id):
             raise NotFoundError(f"Alert rule {rule_id} was not found.")
         changes = data.model_dump(exclude_unset=True)
         if "operator" in changes:
@@ -83,9 +98,11 @@ class AlertService:
         await self.session.refresh(rule)
         return rule
 
-    async def set_enabled(self, rule_id: uuid.UUID, *, enabled: bool) -> AlertRule:
+    async def set_enabled(
+        self, rule_id: uuid.UUID, *, enabled: bool, owner_id: uuid.UUID | None = None
+    ) -> AlertRule:
         rule = await self.session.get(AlertRule, rule_id, with_for_update=True)
-        if rule is None:
+        if rule is None or (owner_id is not None and rule.owner_id != owner_id):
             raise NotFoundError(f"Alert rule {rule_id} was not found.")
         rule.enabled = enabled
         await self.session.commit()
@@ -99,12 +116,19 @@ class AlertService:
         rule_id: uuid.UUID | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[AlertInstance], int]:
         conditions = []
         if state is not None:
             conditions.append(AlertInstance.state == state)
         if rule_id is not None:
             conditions.append(AlertInstance.rule_id == rule_id)
+        if owner_id is not None:
+            conditions.append(
+                AlertInstance.rule_id.in_(
+                    select(AlertRule.id).where(AlertRule.owner_id == owner_id)
+                )
+            )
         total = await self.session.scalar(
             select(func.count()).select_from(AlertInstance).where(*conditions)
         )
@@ -121,19 +145,25 @@ class AlertService:
         )
         return items, total or 0
 
-    async def acknowledge(self, instance_id: uuid.UUID) -> AlertInstance:
+    async def acknowledge(
+        self, instance_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> AlertInstance:
         instance = await self.session.get(AlertInstance, instance_id, with_for_update=True)
         if instance is None:
             raise NotFoundError(f"Alert instance {instance_id} was not found.")
+        await self._require_instance_owner(instance, owner_id=owner_id)
         instance.acknowledged_at = await database_now(self.session)
         await self.session.commit()
         await self.session.refresh(instance)
         return instance
 
-    async def resolve(self, instance_id: uuid.UUID) -> AlertInstance:
+    async def resolve(
+        self, instance_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
+    ) -> AlertInstance:
         instance = await self.session.get(AlertInstance, instance_id, with_for_update=True)
         if instance is None:
             raise NotFoundError(f"Alert instance {instance_id} was not found.")
+        await self._require_instance_owner(instance, owner_id=owner_id)
         if instance.state in {AlertState.PENDING, AlertState.FIRING}:
             instance.state = AlertState.RESOLVED
             instance.resolved_at = await database_now(self.session)
@@ -142,13 +172,27 @@ class AlertService:
         return instance
 
     async def list_notifications(
-        self, *, limit: int = 20, offset: int = 0
+        self, *, limit: int = 20, offset: int = 0, owner_id: uuid.UUID | None = None
     ) -> tuple[list[AlertNotification], int]:
-        total = await self.session.scalar(select(func.count()).select_from(AlertNotification))
+        conditions = []
+        if owner_id is not None:
+            conditions.append(
+                AlertNotification.instance_id.in_(
+                    select(AlertInstance.id).where(
+                        AlertInstance.rule_id.in_(
+                            select(AlertRule.id).where(AlertRule.owner_id == owner_id)
+                        )
+                    )
+                )
+            )
+        total = await self.session.scalar(
+            select(func.count()).select_from(AlertNotification).where(*conditions)
+        )
         items = list(
             (
                 await self.session.scalars(
                     select(AlertNotification)
+                    .where(*conditions)
                     .order_by(AlertNotification.created_at.desc())
                     .limit(limit)
                     .offset(offset)
@@ -157,6 +201,15 @@ class AlertService:
         )
         return items, total or 0
 
+    async def _require_instance_owner(
+        self, instance: AlertInstance, *, owner_id: uuid.UUID | None
+    ) -> None:
+        if owner_id is None:
+            return
+        rule = await self.session.get(AlertRule, instance.rule_id)
+        if rule is None or rule.owner_id != owner_id:
+            raise NotFoundError(f"Alert instance {instance.id} was not found.")
+
     async def evaluate(self) -> int:
         now = await database_now(self.session)
         rules = list(
@@ -164,7 +217,9 @@ class AlertService:
         )
         evaluated = 0
         for rule in rules:
-            value = await self._metric_value(rule.metric, rule.window_seconds, now)
+            value = await self._metric_value(
+                rule.metric, rule.window_seconds, now, owner_id=rule.owner_id
+            )
             breached = self._compare(value, rule.operator, rule.threshold)
             instance = await self.session.scalar(
                 select(AlertInstance)
@@ -305,36 +360,62 @@ class AlertService:
             )
         )
 
-    async def _metric_value(self, metric: str, window_seconds: int, now: datetime) -> float:
+    async def _metric_value(
+        self,
+        metric: str,
+        window_seconds: int,
+        now: datetime,
+        *,
+        owner_id: uuid.UUID | None = None,
+    ) -> float:
+        """Compute a metric value.
+
+        When ``owner_id`` is given the metric only counts that owner's
+        resources; otherwise it spans the whole platform.
+        """
+
         window_start = now - timedelta(seconds=window_seconds)
 
         async def count(statement: Any) -> int:
             return int(await self.session.scalar(statement) or 0)
 
         if metric == "queue_backlog":
-            return await count(
-                select(func.count()).select_from(Job).where(Job.status == JobStatus.QUEUED)
-            )
+            statement = select(func.count()).select_from(Job).where(Job.status == JobStatus.QUEUED)
+            if owner_id is not None:
+                statement = statement.where(Job.owner_id == owner_id)
+            return await count(statement)
         if metric == "retry_wait_jobs":
-            return await count(
-                select(func.count()).select_from(Job).where(Job.status == JobStatus.RETRY_WAIT)
+            statement = select(func.count()).select_from(Job).where(
+                Job.status == JobStatus.RETRY_WAIT
             )
+            if owner_id is not None:
+                statement = statement.where(Job.owner_id == owner_id)
+            return await count(statement)
         if metric == "dead_letter_count":
-            return await count(select(func.count()).select_from(DeadLetterEntry))
+            statement = select(func.count()).select_from(DeadLetterEntry)
+            if owner_id is not None:
+                statement = statement.join(Job, DeadLetterEntry.job_id == Job.id).where(
+                    Job.owner_id == owner_id
+                )
+            return await count(statement)
         if metric == "offline_workers":
-            return await count(
-                select(func.count())
-                .select_from(Worker)
-                .where(Worker.status == WorkerStatus.OFFLINE)
+            statement = select(func.count()).select_from(Worker).where(
+                Worker.status == WorkerStatus.OFFLINE
             )
+            if owner_id is not None:
+                statement = statement.where(Worker.owner_id == owner_id)
+            return await count(statement)
         if metric == "online_workers":
-            return await count(
+            statement = (
                 select(func.count())
                 .select_from(Worker)
                 .where(Worker.status.in_([WorkerStatus.ONLINE, WorkerStatus.BUSY]))
             )
+            if owner_id is not None:
+                statement = statement.where(Worker.owner_id == owner_id)
+            return await count(statement)
         if metric == "jobs_failure_rate":
-            terminal = await count(
+            terminal_statement = (
                 select(func.count())
                 .select_from(Job)
                 .where(
@@ -342,14 +423,19 @@ class AlertService:
                     Job.completed_at >= window_start,
                 )
             )
-            failed = await count(
+            failed_statement = (
                 select(func.count())
                 .select_from(Job)
                 .where(Job.status == JobStatus.FAILED, Job.completed_at >= window_start)
             )
+            if owner_id is not None:
+                terminal_statement = terminal_statement.where(Job.owner_id == owner_id)
+                failed_statement = failed_statement.where(Job.owner_id == owner_id)
+            terminal = await count(terminal_statement)
+            failed = await count(failed_statement)
             return (failed / terminal * 100) if terminal else 0.0
         if metric == "timeout_count":
-            return await count(
+            statement = (
                 select(func.count())
                 .select_from(JobAssignment)
                 .where(
@@ -357,8 +443,13 @@ class AlertService:
                     JobAssignment.finished_at >= window_start,
                 )
             )
+            if owner_id is not None:
+                statement = statement.join(Job, JobAssignment.job_id == Job.id).where(
+                    Job.owner_id == owner_id
+                )
+            return await count(statement)
         if metric == "webhook_failed_count":
-            return await count(
+            statement = (
                 select(func.count())
                 .select_from(WebhookDelivery)
                 .where(
@@ -366,7 +457,14 @@ class AlertService:
                     WebhookDelivery.created_at >= window_start,
                 )
             )
+            if owner_id is not None:
+                statement = statement.join(
+                    WebhookEndpoint, WebhookDelivery.endpoint_id == WebhookEndpoint.id
+                ).where(WebhookEndpoint.owner_id == owner_id)
+            return await count(statement)
         if metric in {"api_error_rate", "api_avg_latency_ms"}:
+            # ApiRequestRollup is a platform-wide aggregate with no owner
+            # dimension, so these metrics stay global for every rule.
             row = (
                 await self.session.execute(
                     select(

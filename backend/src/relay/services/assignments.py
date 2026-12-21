@@ -2,7 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from relay.core.config import settings
@@ -78,7 +78,7 @@ class AssignmentService:
         subscribed_queues = select(worker_queue_subscriptions.c.queue_id).where(
             worker_queue_subscriptions.c.worker_id == worker.id
         )
-        job = await self.session.scalar(
+        job_statement = (
             select(Job)
             .join(Queue, Queue.id == Job.queue_id)
             .where(
@@ -90,6 +90,11 @@ class AssignmentService:
             .with_for_update(skip_locked=True, of=Job)
             .limit(1)
         )
+        if worker.owner_id is not None:
+            # Defense in depth: an owned worker only ever claims its own
+            # owner's jobs, even if subscriptions were misconfigured.
+            job_statement = job_statement.where(Job.owner_id == worker.owner_id)
+        job = await self.session.scalar(job_statement)
 
         if job is None:
             await self.session.commit()
@@ -127,6 +132,7 @@ class AssignmentService:
                 "worker_id": str(worker.id),
                 "attempt_number": assignment.attempt_number,
             },
+            owner_id=job.owner_id,
         )
         record_job_started(
             await queue_name(self.session, job.queue_id),
@@ -183,6 +189,7 @@ class AssignmentService:
                 "attempt_number": assignment.attempt_number,
                 "duration_ms": assignment.duration_ms,
             },
+            owner_id=job.owner_id,
         )
         record_job_completed(
             await queue_name(self.session, job.queue_id),
@@ -254,6 +261,7 @@ class AssignmentService:
                 "status": job.status.value,
                 "failure_reason": job.failure_reason,
             },
+            owner_id=job.owner_id,
         )
         if job.status is JobStatus.FAILED:
             await emit_webhook(
@@ -263,6 +271,7 @@ class AssignmentService:
                     "job_id": str(job.id),
                     "failure_reason": job.failure_reason,
                 },
+                owner_id=job.owner_id,
             )
         queue_label = await queue_name(self.session, job.queue_id)
         record_job_failed(
@@ -323,6 +332,7 @@ class AssignmentService:
                 "worker_id": str(worker.id),
                 "attempt_number": assignment.attempt_number,
             },
+            owner_id=job.owner_id,
         )
         record_job_cancelled(await queue_name(self.session, job.queue_id))
         JobLogService(self.session).record_system(
@@ -379,8 +389,13 @@ class AssignmentService:
         job_ids: list[uuid.UUID] | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[JobAssignment], int]:
-        conditions = []
+        conditions: list[ColumnElement[bool]] = []
+        if owner_id is not None:
+            conditions.append(
+                JobAssignment.job_id.in_(select(Job.id).where(Job.owner_id == owner_id))
+            )
         if status is not None:
             conditions.append(JobAssignment.status == status)
         if worker_id is not None:
@@ -412,8 +427,10 @@ class AssignmentService:
         status: AssignmentStatus | None = None,
         limit: int = 20,
         offset: int = 0,
+        owner_id: uuid.UUID | None = None,
     ) -> tuple[list[JobAssignment], int]:
-        if await self.session.get(Job, job_id) is None:
+        job = await self.session.get(Job, job_id)
+        if job is None or (owner_id is not None and job.owner_id != owner_id):
             raise NotFoundError(f"Job {job_id} was not found.")
         conditions = [JobAssignment.job_id == job_id]
         if status is not None:

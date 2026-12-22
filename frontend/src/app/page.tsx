@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { DashboardShell } from '@/components/dashboard-shell'
+import { LandingPage } from '@/components/landing-page'
 import { Sparkline } from '@/components/sparkline'
 import {
   EmptyState,
@@ -10,6 +11,7 @@ import {
   SectionHeader,
   StatusBadge,
 } from '@/components/ui'
+import { fetchCurrentUser } from '@/lib/auth'
 import { fetchJobs, type Job } from '@/lib/control-plane-api'
 import {
   fetchAlerts,
@@ -59,6 +61,11 @@ export default async function OverviewPage({
 }: {
   searchParams: Promise<{ window?: string }>
 }) {
+  // Logged-out visitors get the public landing page; signed-in users get
+  // the operations dashboard this route has always rendered.
+  const user = await fetchCurrentUser()
+  if (!user) return <LandingPage />
+
   const params = await searchParams
   const windowSeconds = WINDOWS.some((item) => item.value === Number(params.window))
     ? Number(params.window)

@@ -2,8 +2,23 @@ import { expect, test } from '@playwright/test'
 
 import { API } from './auth'
 
-test('unauthenticated visitors are redirected to login', async ({ page }) => {
+test('unauthenticated visitors see the landing page and public docs', async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Enqueue the work. Relay runs it.' })).toBeVisible()
+  await expect(page.getByText('pip install relay-queue')).toBeVisible()
+  await expect(page.getByText('npm install relay-queue')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Read the quickstart' }).first().click()
+  await expect(page).toHaveURL(/\/docs$/)
+  await expect(page.getByRole('heading', { name: 'Quickstart' })).toBeVisible()
+
+  await page.getByRole('link', { name: 'Python SDK' }).first().click()
+  await expect(page).toHaveURL(/\/docs\/python$/)
+  await expect(page.getByText('pip install relay-queue')).toBeVisible()
+})
+
+test('unauthenticated visitors are redirected to login from protected pages', async ({ page }) => {
+  await page.goto('/queues')
   await expect(page).toHaveURL(/\/login/)
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
 })

@@ -18,6 +18,8 @@ pip install relay-queue
 npm install relay-queue
 ```
 
+**Live demo:** [relay-habib-try.vercel.app](https://relay-habib-try.vercel.app/)
+
 </div>
 
 <p align="center">
@@ -63,7 +65,7 @@ prove what ran, when, how many times it tried, and what it said on the way.
 
 ### 1. Get a workspace and an API key
 
-Sign up on a Relay deployment (or self-host below), then follow the onboarding checklist:
+Sign up on the [live demo](https://relay-habib-try.vercel.app/signup) (or self-host below), then follow the onboarding checklist:
 create your first queue, then an API key. The key secret is shown **once** — store it in an
 environment variable, never in source.
 
@@ -282,8 +284,9 @@ compose.yaml  Local multi-service environment
 
 `relay-queue` **0.1.0** is published on [PyPI](https://pypi.org/project/relay-queue/) and
 [npm](https://www.npmjs.com/package/relay-queue), and both installs are verified from clean
-environments. The hosted product supports open signup with per-user isolated workspaces,
-onboarding, a public landing page, and web documentation.
+environments. The hosted product — live at
+[relay-habib-try.vercel.app](https://relay-habib-try.vercel.app/) — supports open signup with
+per-user isolated workspaces, onboarding, a public landing page, and web documentation.
 
 ## License
 

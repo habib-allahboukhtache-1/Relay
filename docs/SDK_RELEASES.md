@@ -12,7 +12,12 @@ Each release documents the targeted `/api/v1` contract. SDKs retry only safe ope
 
 ## Current status
 
-`relay-queue` (Python and TypeScript) are local packages at version `0.1.0` in this repository. They have **not** been published to PyPI or npm. No registry credentials or release automation exist in this phase.
+`relay-queue` `0.1.0` is published and installs cleanly from both registries:
+
+- **PyPI:** `pip install relay-queue` (verified from a clean venv, Dec 2026)
+- **npm:** `npm install relay-queue` (verified from a clean install, Dec 2026)
+
+Publishing is manual per release (`uv publish` for Python; `npm publish` for TypeScript, which requires an account with 2FA enabled). Resolved the PyPI token after first publish and scoped future tokens to the project.
 
 ## Local verification
 

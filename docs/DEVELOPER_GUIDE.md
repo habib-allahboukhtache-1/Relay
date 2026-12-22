@@ -61,7 +61,7 @@ const page = await relay.jobs.list({ limit: 5 })
 console.log(page.items)
 ```
 
-The SDKs in this repository are local packages: `relay-python/` and `relay-js/`. They have not been published to a package registry.
+The SDKs are published as `relay-queue` `0.1.0` on PyPI and npm (source in `relay-python/` and `relay-js/`). See `SDK_RELEASES.md` for release status.
 
 ## Where to go next
 

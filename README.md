@@ -1,172 +1,289 @@
+<div align="center">
+
 # Relay
 
-Relay is a distributed task processing platform for applications that need reliable background execution across multiple workers.
+### Enqueue the work. Relay runs it.
 
-The project has completed its ten planned development phases. **The repository is currently at Phase 10: Production Readiness & Deployment.** It is prepared for deployment with the documented residual risks; no public release has been published.
+A distributed task processing platform for application teams — queues, jobs, workers,
+schedules, workflows, retries, and webhooks behind one control plane, one console, and
+official Python + TypeScript SDKs.
 
-## Phase 10 scope
-
-- Production-readiness audit with severity-classified findings.
-- Strict production configuration validation and a complete environment template.
-- Security headers, trusted-host enforcement, request-size limits, and hardened authentication boundaries.
-- Multi-stage non-root backend container with health checks.
-- Production Compose stack with required secrets, internal data services, migration gating, and worker profile.
-- `relay-admin` bootstrap CLI and pluggable worker task modules.
-- CI for backend, frontend, both SDKs, and Compose configuration.
-- Dependency audits across Python and npm ecosystems.
-- Verified PostgreSQL logical backup/restore and Redis outage behavior.
-- Deployment, operations, security, backup, and release documentation.
-
-See [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/FREE_DEPLOYMENT.md](docs/FREE_DEPLOYMENT.md), [docs/OPERATIONS.md](docs/OPERATIONS.md), and [docs/SECURITY.md](docs/SECURITY.md).
-
-The Overview displays only live service health and real engine counts. It does not contain sample jobs, fabricated metrics, or simulated worker activity.
-
-## Architecture
-
-Relay uses PostgreSQL as its source of truth and Redis for disposable acceleration such as wake-up hints and caching. Core scheduling, claiming, execution, state transitions, and recovery belong to Relay, not either infrastructure dependency.
-
-The backend is organized as one modular Python package. The Phase 3 API runs as a FastAPI service and workers run as independent `relay-worker` processes using outbound HTTP to communicate with the control plane. Scheduler and supervisor processes arrive in later phases.
-
-Execution is **at least once**. Applications must make handlers idempotent; Relay will use idempotent submission, execution attempts, leases, and fenced result writes to protect its own state.
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete design, [docs/ENGINE.md](docs/ENGINE.md) for job lifecycle, [docs/WORKERS.md](docs/WORKERS.md) for worker operations, [docs/DISTRIBUTED_ARCHITECTURE.md](docs/DISTRIBUTED_ARCHITECTURE.md) for coordination guarantees, [docs/EXECUTION_MODEL.md](docs/EXECUTION_MODEL.md) for handler semantics, [docs/WORKER_PROTOCOL.md](docs/WORKER_PROTOCOL.md) for the internal protocol, [docs/DATA_MODEL.md](docs/DATA_MODEL.md) for the schema, [docs/API.md](docs/API.md) for endpoints, and [docs/ROADMAP.md](docs/ROADMAP.md) for delivery boundaries.
-
-## Prerequisites
-
-- Docker with Docker Compose
-- Python 3.12 and [uv](https://docs.astral.sh/uv/) for local backend development
-- A supported Node.js LTS release (see `.nvmrc`) and npm for local frontend development
-
-Docker is the only prerequisite for running the complete Compose stack.
-
-## Run with Docker
-
-Copy the development environment file and start the stack:
+[![PyPI](https://img.shields.io/pypi/v/relay-queue?label=PyPI)](https://pypi.org/project/relay-queue/)
+[![npm](https://img.shields.io/npm/v/relay-queue?label=npm)](https://www.npmjs.com/package/relay-queue)
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/)
+[![Node](https://img.shields.io/badge/node-20%2B-brightgreen)](https://nodejs.org/)
 
 ```sh
-cp .env.example .env
-docker compose up --build
+pip install relay-queue
+npm install relay-queue
 ```
 
-On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
+</div>
 
-Services:
+<p align="center">
+  <img src="docs/assets/landing.png" alt="Relay landing page" width="100%">
+</p>
 
-- Management UI: <http://localhost:3000>
-- API documentation: <http://localhost:8000/docs>
-- API liveness: <http://localhost:8000/health/live>
-- API readiness: <http://localhost:8000/health/ready>
+---
 
-The migration service runs before the API. PostgreSQL and Redis are bound to loopback addresses for local development, not exposed broadly.
+## Why Relay
 
-Set `FRONTEND_PORT` if port 3000 is already in use, for example `FRONTEND_PORT=3001 docker compose up --build`.
+Background work is where reliable products quietly break: emails that never send, reports
+that run twice, webhooks lost between deploys. Relay gives that work a home with **durable
+queues, explicit execution attempts, and full observability** — so when something runs, you can
+prove what ran, when, how many times it tried, and what it said on the way.
 
-## Try the engine
+- **Multi-user by design.** Anyone can sign up. Every account gets an isolated workspace —
+  your queues, jobs, workers, schedules, workflows, and API keys are never visible to anyone else.
+- **Honest execution semantics.** Relay is **at-least-once**: handlers must be idempotent, and
+  the platform protects you with idempotent submission, execution attempts, leases, and fenced
+  result writes. No exactly-once marketing, no silent duplicates.
+- **Real infrastructure, real tests.** PostgreSQL is the source of truth, Redis is disposable
+  acceleration, and the test suites run against real services — never mocked shortcuts.
 
-With the stack running:
+## Features
+
+| Capability | What it does |
+| --- | --- |
+| **Queues & jobs** | Group work into named queues, submit jobs with priorities, payloads, and idempotency keys |
+| **Workers** | Independent worker processes claim jobs over HTTP, with concurrency control, drain/resume, and heartbeat tracking |
+| **Schedules** | Trigger jobs on a timetable with named, pausable schedules |
+| **Workflows** | Compose multi-step workflows and inspect every step execution |
+| **Retries & dead letters** | Failed jobs retry with complete attempt history; exhausted jobs land in dead letters for inspection and replay |
+| **Webhooks** | React to job events from your own systems, with recorded deliveries |
+| **Scoped API keys** | Authenticate applications with revocable, least-privilege keys |
+| **Observability** | Live overview, queue health, analytics, execution logs, traces, and alerting — all from real API data |
+
+<p align="center">
+  <img src="docs/assets/dashboard.png" alt="Relay operations dashboard" width="100%">
+</p>
+<p align="center"><em>Operations overview — live metrics from the API, never sample data.</em></p>
+
+## Quickstart
+
+### 1. Get a workspace and an API key
+
+Sign up on a Relay deployment (or self-host below), then follow the onboarding checklist:
+create your first queue, then an API key. The key secret is shown **once** — store it in an
+environment variable, never in source.
+
+### 2. Install the SDK
 
 ```sh
-curl -X POST http://localhost:8000/api/v1/queues \
-  -H "Content-Type: application/json" \
-  -d '{"name":"email","default_priority":10}'
+pip install relay-queue     # Python 3.12+
+npm install relay-queue     # TypeScript / Node 20+
 ```
 
-Use the returned queue ID to submit a job:
+### 3. Enqueue your first job
 
-```sh
-curl -X POST http://localhost:8000/api/v1/jobs \
-  -H "Content-Type: application/json" \
-  -d '{"name":"Send receipt","task_type":"email.send","queue_id":"<queue-id>","payload":{"to":"person@example.com"},"priority":40}'
+```python
+from relay_queue import Relay
+
+with Relay(api_key="rk_...", base_url="https://your-relay-instance") as relay:
+    queue = relay.queues.create("email")
+    job = relay.jobs.create(
+        task_type="send_receipt",
+        queue_id=queue.id,
+        payload={"to": "user@example.com"},
+        idempotency_key="order-123",   # safe to retry this submission
+    )
+    print(job.id, job.status)
 ```
 
-Then inspect it:
+```ts
+import { Relay } from 'relay-queue'
 
-```sh
-curl http://localhost:8000/api/v1/jobs
-curl http://localhost:8000/api/v1/queues/<queue-id>/stats
+const relay = new Relay({ apiKey: 'rk_...', baseUrl: 'https://your-relay-instance' })
+const queue = await relay.queues.create('email')
+const job = await relay.jobs.create({
+  task_type: 'send_receipt',
+  queue_id: queue.id,
+  payload: { to: 'user@example.com' },
+  idempotencyKey: 'order-123',
+})
+console.log(job.id, job.status)
 ```
 
-The full endpoint reference is in [docs/API.md](docs/API.md).
+### 4. Run workers and follow the work
 
-## Run workers
-
-After creating at least one queue, start two independent worker processes:
+Workers pull jobs from the queues you name and report progress back to Relay. From a backend
+checkout, with the built-in example tasks:
 
 ```sh
 cd backend
 uv run relay-worker --name worker-a --url http://localhost:8000 --queues email --concurrency 2 --examples
 ```
 
+Then open the console's **Jobs** page: watch the job move queued → running → completed, and
+open it to see every attempt and log line. Full walkthroughs live in the web docs
+(Quickstart, Python SDK, TypeScript SDK) and in [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md).
+
+<p align="center">
+  <img src="docs/assets/docs.png" alt="Relay documentation" width="100%">
+</p>
+<p align="center"><em>Documentation — quickstart first, SDK references alongside.</em></p>
+
+## Self-host with Docker
+
+Docker is the only prerequisite for the full stack:
+
 ```sh
-cd backend
-uv run relay-worker --name worker-b --url http://localhost:8000 --queues email --concurrency 2 --examples
+cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+docker compose up --build
 ```
 
-`--examples` loads the development task handlers. A worker without registered handlers claims jobs and reports `handler_not_found`; it never imports code named by a payload.
+| Service | URL |
+| --- | --- |
+| Management UI | http://localhost:3000 (`FRONTEND_PORT=3001` if 3000 is busy) |
+| API documentation (OpenAPI) | http://localhost:8000/docs |
+| API liveness / readiness | http://localhost:8000/health/live · /health/ready |
 
-Worker names must be unique. Registration returns a bearer token once; only its hash is stored. See [docs/WORKERS.md](docs/WORKERS.md) for statuses, timing settings, Docker commands, and limitations.
+The migration service runs before the API. PostgreSQL and Redis are bound to loopback for
+local development. Production deployment is covered in
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/FREE_DEPLOYMENT.md`](docs/FREE_DEPLOYMENT.md).
 
-## Local development
-
-Backend:
+Prefer raw HTTP? Create a queue and submit a job directly:
 
 ```sh
+curl -X POST http://localhost:8000/api/v1/queues \
+  -H "Content-Type: application/json" \
+  -d '{"name":"email","default_priority":10}'
+
+curl -X POST http://localhost:8000/api/v1/jobs \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-123" \
+  -d '{"name":"Send receipt","task_type":"email.send","queue_id":"<queue-id>","payload":{"to":"person@example.com"}}'
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph clients [Your applications]
+        py[relay-queue · PyPI]
+        ts[relay-queue · npm]
+        ui[Next.js console]
+    end
+    py --> api[FastAPI control plane]
+    ts --> api
+    ui --> api
+    api --> db[(PostgreSQL<br/>source of truth)]
+    api -. wake-up hints .-> redis[(Redis<br/>disposable)]
+    api --> workers[relay-worker processes]
+    workers --> tasks[Your task handlers]
+    api --> hooks[Webhooks]
+```
+
+- **PostgreSQL** holds all authoritative state: queues, jobs, attempts, assignments, schedules,
+  workflows, keys, and deliveries.
+- **Redis** only accelerates — wake-up hints and caching. Lose it and Relay keeps working,
+  just less instantly.
+- **Workers** are independent processes that talk to the control plane over outbound HTTP.
+  A worker never imports code named by a payload: unregistered handlers fail loudly with
+  `handler_not_found` instead of executing arbitrary strings.
+- **The console** (Next.js) reads everything from the same API your applications use —
+  the overview shows live counts only, with no simulated activity anywhere.
+
+Deeper dives: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) ·
+[`docs/ENGINE.md`](docs/ENGINE.md) · [`docs/DISTRIBUTED_ARCHITECTURE.md`](docs/DISTRIBUTED_ARCHITECTURE.md) ·
+[`docs/EXECUTION_MODEL.md`](docs/EXECUTION_MODEL.md) · [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md)
+
+## SDKs
+
+| | Python | TypeScript |
+| --- | --- | --- |
+| Package | [`relay-queue` on PyPI](https://pypi.org/project/relay-queue/) | [`relay-queue` on npm](https://www.npmjs.com/package/relay-queue) |
+| Import | `from relay_queue import Relay, AsyncRelay` | `import { Relay } from 'relay-queue'` |
+| Requirements | Python 3.12+ | Node 20+ / modern browsers with `fetch` |
+| Reference | [`docs/PYTHON_SDK.md`](docs/PYTHON_SDK.md) | [`docs/TYPESCRIPT_SDK.md`](docs/TYPESCRIPT_SDK.md) |
+
+Both SDKs offer typed models, resource clients (`jobs`, `queues`, `workers`, `schedules`,
+`workflows`, `webhooks`, `api_keys`, …), pagination iterators, and a dedicated error class per
+failure mode. They retry only safe operations — reads and idempotency-keyed writes — and
+target the `/api/v1` contract. Release status: [`docs/SDK_RELEASES.md`](docs/SDK_RELEASES.md).
+
+## Development
+
+Prerequisites: Docker + Docker Compose, Python 3.12 with
+[`uv`](https://docs.astral.sh/uv/), and Node (see `.nvmrc`) with npm.
+
+```sh
+# Backend
 cd backend
 uv sync --frozen --group dev
 uv run alembic upgrade head
 uv run pytest
 uv run ruff check .
 uv run mypy src
-```
 
-Database-backed tests require `RELAY_TEST_DATABASE_URL` pointing at a disposable PostgreSQL database. Use a database dedicated to tests (never the dev one — the dev API's background loops will contend with the suite's `TRUNCATE` and cause deadlocks):
-
-```sh
-docker exec relay-postgres psql -U relay -d postgres -c "CREATE DATABASE relay_test OWNER relay;"
-cd backend
-RELAY_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run alembic upgrade head
-RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run pytest
-```
-
-Multi-process worker tests additionally require `RELAY_DISTRIBUTED_TESTS=1`; they start a real uvicorn server and independent worker processes:
-
-```sh
-RELAY_DISTRIBUTED_TESTS=1 RELAY_TEST_DATABASE_URL=postgresql+asyncpg://relay:relay_secret@localhost:5433/relay_test uv run pytest
-```
-
-On PowerShell, set the variables with `$env:NAME='...'` first. The suite truncates jobs, queues, workers, subscriptions, and assignments between tests, so never point it at data you want to keep.
-
-Frontend:
-
-```sh
+# Frontend
 cd frontend
 npm ci
 npm run lint
 npm run typecheck
 npm run build
+
+# SDKs
+cd relay-python && uv run pytest
+cd relay-js && npm install && npm run build && npm test
 ```
 
-Integration and browser tests require Docker. The test suites use real PostgreSQL and Redis rather than SQLite or simulated infrastructure.
+> **Database tests need their own database.** Point `RELAY_TEST_DATABASE_URL` at a disposable
+> PostgreSQL database (e.g. create `relay_test` next to your dev database). Never run the suite
+> against data you care about — it truncates between tests, and the dev API's background loops
+> will contend with it. Multi-process worker tests additionally require
+> `RELAY_DISTRIBUTED_TESTS=1`. On PowerShell, set variables with `$env:NAME='...'` first.
+
+Browser tests (Playwright, real stack) run against the composed frontend/API:
+
+```sh
+docker compose up -d --build
+cd frontend
+$env:PLAYWRIGHT_BASE_URL='http://localhost:3001'   # if FRONTEND_PORT=3001
+$env:RELAY_API_URL='http://localhost:8000'
+npx playwright test
+```
 
 ## Project layout
 
 ```text
-backend/     FastAPI, SQLAlchemy, Alembic, and Python tests
-frontend/    Next.js, design system, and Playwright tests
-docs/        Architecture, decisions, roadmap, and design standards
-.github/     Continuous integration
-compose.yaml Local multi-service environment
+backend/      FastAPI control plane, SQLAlchemy models, Alembic migrations, workers, tests
+frontend/     Next.js console, landing page, web documentation, Playwright tests
+relay-python/ relay-queue Python SDK (PyPI)
+relay-js/     relay-queue TypeScript SDK (npm)
+docs/         Architecture, deployment, operations, and design documentation
+compose.yaml  Local multi-service environment
 ```
 
-## Engineering standards
+## Engineering principles
 
-- Keep each phase within its documented boundary.
-- Use real infrastructure for integration and browser tests.
-- Never hold a database transaction open while user code executes.
-- Do not store authoritative execution state only in Redis.
-- Use structured logs and protect sensitive job payloads.
-- Record significant choices in [docs/ENGINEERING_DECISIONS.md](docs/ENGINEERING_DECISIONS.md).
-- Follow [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) for every interface.
+- **Postgres is truth; Redis is a hint.** Authoritative execution state never lives only in Redis.
+- **No transaction stays open while user code runs.** Claiming, leasing, and fencing keep
+  execution safe across worker crashes.
+- **At-least-once, said out loud.** Handlers should be idempotent; submission is idempotent
+  when you bring a key.
+- **Real infrastructure in tests.** Integration and browser suites use real PostgreSQL and
+  Redis — the guarantees we claim are the ones we measured.
+- **Decisions are written down.** Significant choices live in
+  [`docs/ENGINEERING_DECISIONS.md`](docs/ENGINEERING_DECISIONS.md); every interface follows
+  [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md).
+
+## Documentation
+
+| Guide | Covers |
+| --- | --- |
+| [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) | End-to-end quickstart: queues, jobs, workers, SDKs |
+| [`docs/API.md`](docs/API.md) · [`docs/PUBLIC_API.md`](docs/PUBLIC_API.md) | HTTP endpoints and request/response contracts |
+| [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) | Sessions, API keys, and scopes |
+| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Running Relay in production |
+| [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) | Security posture and readiness audit |
+
+## Status
+
+`relay-queue` **0.1.0** is published on [PyPI](https://pypi.org/project/relay-queue/) and
+[npm](https://www.npmjs.com/package/relay-queue), and both installs are verified from clean
+environments. The hosted product supports open signup with per-user isolated workspaces,
+onboarding, a public landing page, and web documentation.
 
 ## License
 

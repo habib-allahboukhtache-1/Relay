@@ -290,4 +290,4 @@ per-user isolated workspaces, onboarding, a public landing page, and web documen
 
 ## License
 
-No license has been selected yet. All rights remain with the repository owner until one is added.
+MIT - see [LICENSE](LICENSE).
